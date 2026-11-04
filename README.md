@@ -83,6 +83,8 @@ Canto doit aussi être autorisé à installer des applications (proposé au prem
 3. Lancer l'association **depuis l'autre appareil** (la voiture en premier), vérifier que le code est identique et valider sur la boîte.
 4. Bouton Accueil : retour à Canto. L'association n'est à faire qu'une fois.
 
+« Associer (Android) » met aussi le **kiosque en pause pendant 5 minutes** : la barre d'Android et les notifications restent accessibles, même de retour dans Canto. Si la demande d'association arrive en notification (« Demande d'association »), glisser depuis le haut de l'écran pour l'ouvrir. Le bouton « Pause du kiosque (5 min) » (réglages → enceinte, ou code et kiosque) fait la même chose sans ouvrir Android ; « Reprendre » rétablit le kiosque tout de suite, sinon il revient seul au bout de 5 minutes.
+
 Réglages → *Enceinte* : bouton « Bluetooth : activé / désactivé » (le couper économise la batterie quand aucune enceinte ne sert ; Canto ne le rallume jamais seul, sauf au réveil de la veille s'il était allumé avant). Pour une enceinte : activer le Bluetooth, mettre l'enceinte en mode appairage, **Rechercher**, puis **Appairer**. Une enceinte déjà appairée se connecte avec **Connecter**. Avant Android 12, Android exige l'autorisation « Position » pour rechercher des appareils Bluetooth : elle n'est demandée qu'au moment d'appuyer sur **Rechercher**, et Canto n'utilise pas la position. Les enceintes déjà appairées se connectent sans elle. Si la connexion échoue depuis Canto, **Réglages Android** ouvre l'écran Bluetooth du système.
 
 ## Mode kiosque (propriétaire de l'appareil)

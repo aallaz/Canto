@@ -135,6 +135,8 @@ data class SettingsUiState(
     val storiesRoots: List<StorageLocator.StoriesRoot>,
     val musicRoots: List<StorageLocator.StoriesRoot>,
     val kiosk: KioskUiState,
+    /** Kiosque suspendu quelques minutes (barre et notifications d'Android accessibles). */
+    val kioskPaused: Boolean = false,
     val pinEnabled: Boolean,
     val needsAllFilesAccess: Boolean,
     val wifiUrl: String?,
@@ -156,6 +158,8 @@ interface SettingsActions {
     fun isPinEnabled(): Boolean
     fun onTogglePin()
     fun onRemoveDeviceOwner()
+    fun onPauseKiosk()
+    fun onResumeKiosk()
     fun checkPin(pin: String): Boolean
     fun savePin(pin: String)
     fun onBrightnessChange(value: Float)
@@ -987,7 +991,10 @@ private fun SettingsContent(
             SettingsPage.Playback -> PlaybackSettings(state, actions)
             SettingsPage.SoundScreen -> SoundScreenSettings(state, actions)
             SettingsPage.Wifi -> WifiSettings(state, actions)
-            SettingsPage.Speaker -> BluetoothSection(state.bluetooth, actions)
+            SettingsPage.Speaker -> {
+                BluetoothSection(state.bluetooth, actions)
+                KioskPauseButton(state, actions)
+            }
             SettingsPage.Update -> UpdateSettings(state.update, actions)
             SettingsPage.Folders -> FolderSettings(state, actions)
             SettingsPage.CodeKiosk -> CodeKioskSettings(state, actions, onChangePin)
@@ -1344,6 +1351,7 @@ private fun CodeKioskSettings(state: SettingsUiState, actions: SettingsActions, 
             else -> "Propriétaire (un code Android empêche de retirer le verrouillage)."
         }
     )
+    KioskPauseButton(state, actions)
     if (state.kiosk.isOwner) {
         BrutalButton(
             if (confirmRemoveOwner) "CONFIRMER : RETIRER LE KIOSQUE ?" else "RETIRER KIOSQUE",
@@ -1356,6 +1364,19 @@ private fun CodeKioskSettings(state: SettingsUiState, actions: SettingsActions, 
             compact = true
         )
     }
+}
+
+/** Pause du kiosque (5 min) ou reprise immédiate. */
+@Composable
+private fun KioskPauseButton(state: SettingsUiState, actions: SettingsActions) {
+    BrutalButton(
+        if (state.kioskPaused) "KIOSQUE EN PAUSE : REPRENDRE" else "PAUSE DU KIOSQUE (5 MIN)",
+        if (state.kioskPaused) CantoColors.Amber else CantoColors.Secondary,
+        if (state.kioskPaused) actions::onResumeKiosk else actions::onPauseKiosk,
+        Modifier.fillMaxWidth(),
+        if (state.kioskPaused) CantoColors.OnAccent else CantoColors.Text,
+        compact = true
+    )
 }
 
 @Composable
@@ -1441,8 +1462,9 @@ private fun BluetoothSection(state: BluetoothUiState, actions: SettingsActions) 
             }
             // En mode kiosque, Android ne peut pas afficher la fenêtre du code d'association.
             SettingsText(
-                "Voiture, téléphone ou appareil à code : « Associer (Android) », rester sur l'écran Bluetooth, " +
-                    "lancer l'association depuis l'autre appareil, puis valider le code. Bouton Accueil pour revenir."
+                "Voiture, téléphone ou appareil à code : « Associer (Android) » met le kiosque en pause 5 min. " +
+                    "Lancer l'association depuis l'autre appareil, puis valider le code dans la fenêtre ou la notification d'Android " +
+                    "(glisser depuis le haut de l'écran).
             )
         }
     }

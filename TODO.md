@@ -180,6 +180,9 @@
 - [x] association avec une voiture (code) impossible en kiosque : bouton « Associer (Android) » et procédure
       (l'autre appareil lance l'association, la boîte reste sur l'écran Bluetooth d'Android)
 
+- [x] demande d'association arrivée en notification, cachée par le kiosque : pause du kiosque 5 min (bouton,
+      et automatique avec « Associer (Android) ») ; à valider dans la voiture
+
 ## Son
 - [x] réglages → son et écran : « Normaliser » (même niveau pour les enregistrements trop forts ou trop doux) ;
       à écouter sur l'appareil, réglage du compresseur à ajuster si besoin

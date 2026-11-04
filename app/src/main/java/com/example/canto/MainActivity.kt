@@ -116,6 +116,13 @@ class MainActivity : ComponentActivity() {
             if (step < FADE_IN_STEPS) mainHandler.postDelayed(this, FADE_STEP_MS)
         }
     }
+    /**
+     * Kiosque en pause (5 min) : barre d'Android et notifications accessibles, par exemple pour
+     * valider une association Bluetooth dont la demande arrive en notification.
+     */
+    private var kioskPausedUntil = 0L
+    private val kioskPausedState: MutableState<Boolean> = mutableStateOf(false)
+    private val resumeKioskRunnable = Runnable { resumeKiosk() }
     /** Changement de piste en cours : seul le dernier demandé aboutit (touchers rapides). */
     private var trackSwitchToken = 0
     /** Piste suivante préparée à l'avance et enchaînée par Android, sans blanc entre les pistes. */
@@ -305,6 +312,8 @@ class MainActivity : ComponentActivity() {
             pinEnabledState.value = settings.pinEnabled
         }
         override fun onRemoveDeviceOwner() = removeDeviceOwner()
+        override fun onPauseKiosk() = pauseKiosk()
+        override fun onResumeKiosk() = resumeKiosk()
         override fun checkPin(pin: String): Boolean = settings.checkPin(pin)
         override fun savePin(pin: String) = settings.setPin(pin)
         override fun onBrightnessChange(value: Float) = setBrightness(value)
@@ -357,6 +366,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         override fun onOpenBluetoothSettings() {
+            // Pause du kiosque : même de retour dans Canto, la demande d'association reste visible.
+            pauseKiosk()
             openExternalSettings(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
         }
         override fun onWifiToggle() = toggleWifi()
@@ -524,6 +535,7 @@ class MainActivity : ComponentActivity() {
                             storiesRoots = storiesRootsState.value,
                             musicRoots = musicRootsState.value,
                             kiosk = kioskState.value,
+                            kioskPaused = kioskPausedState.value,
                             pinEnabled = pinEnabledState.value,
                             needsAllFilesAccess = needsAllFilesAccessState.value,
                             wifiUrl = wifiUrlState.value,
@@ -629,6 +641,7 @@ class MainActivity : ComponentActivity() {
         if (sleepDelayWakeLock.isHeld) sleepDelayWakeLock.release()
         transferServer.stop()
         mainHandler.removeCallbacks(fadeInRunnable)
+        mainHandler.removeCallbacks(resumeKioskRunnable)
         releaseNextPlayer()
         normalizer.release()
         mediaPlayer?.release()
@@ -1634,8 +1647,27 @@ class MainActivity : ComponentActivity() {
         }.isSuccess
     }
 
+    /** Suspend le kiosque [KIOSK_PAUSE_MS] : barre d'état et notifications d'Android visibles. */
+    private fun pauseKiosk() {
+        kioskPausedUntil = SystemClock.elapsedRealtime() + KIOSK_PAUSE_MS
+        kioskPausedState.value = true
+        runCatching { stopLockTask() }
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        mainHandler.removeCallbacks(resumeKioskRunnable)
+        mainHandler.postDelayed(resumeKioskRunnable, KIOSK_PAUSE_MS)
+    }
+
+    /** Fin de la pause : kiosque rétabli tout de suite si Canto est affiché, sinon à son retour. */
+    private fun resumeKiosk() {
+        mainHandler.removeCallbacks(resumeKioskRunnable)
+        kioskPausedUntil = 0L
+        kioskPausedState.value = false
+        if (hasWindowFocus()) enterKioskMode()
+    }
+
     private fun enterKioskMode() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (SystemClock.elapsedRealtime() < kioskPausedUntil) return
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -1756,6 +1788,7 @@ class MainActivity : ComponentActivity() {
         /** Veille 1 min après la fin de la lecture (sans toucher entre-temps). */
         const val DEEP_SLEEP_DELAY_MS = 60_000L
         const val WIFI_START_SCAN_DELAY_MS = 3000L
+        const val KIOSK_PAUSE_MS = 5 * 60 * 1000L
         /** Fondu d'entrée de chaque piste : 6 × 25 ms. */
         /** Piste lancée à la main : 100 ms de montée ; piste interrompue : 80 ms de fondu. */
         const val FADE_STEP_MS = 20L
