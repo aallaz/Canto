@@ -1464,7 +1464,7 @@ private fun BluetoothSection(state: BluetoothUiState, actions: SettingsActions) 
             SettingsText(
                 "Voiture, téléphone ou appareil à code : « Associer (Android) » met le kiosque en pause 5 min. " +
                     "Lancer l'association depuis l'autre appareil, puis valider le code dans la fenêtre ou la notification d'Android " +
-                    "(glisser depuis le haut de l'écran).
+                    "(glisser depuis le haut de l'écran)."
             )
         }
     }
