@@ -207,6 +207,12 @@
       « éteindre le téléphone » (sans root : veille profonde) ; sablier dans la barre du haut
 - [x] défilement saccadé (rubrique Musique) : pochettes réduites, décodées en arrière-plan et gardées en mémoire
 
+## À faire (signalé sur l'appareil)
+- [ ] bug : impossible de se déconnecter du Wi-Fi
+- [ ] sortie du mode kiosque (Quitter vers Android, Associer (Android)…) : difficile de revenir à Canto, on reste
+      bloqué dans les réglages d'Android et il faut redémarrer ; prévoir un retour fiable vers Canto
+- [ ] réglages : tout sur une seule page, certaines options accessibles sans code parent (à définir lesquelles)
+
 ## Idées d'amélioration (à réfléchir : oui ou non)
 - [ ] App en plus pour communiquer avec un autre smartphone via wifi
 - [ ] interface web : bouton pour déplacer un dossier de Histoires vers Musique (et inversement)
