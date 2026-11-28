@@ -46,6 +46,8 @@ data class StoryFolder(
     val path: String,
     val audioCount: Int,
     val coverPath: String?,
+    /** Date de modification de la pochette : une nouvelle image au même chemin est rechargée. */
+    val coverVersion: Long = 0L,
     val title: String?,
     val trackTitles: List<String>
 )
@@ -773,6 +775,7 @@ class MainActivity : ComponentActivity() {
                         path = folder.absolutePath,
                         audioCount = audioFiles.size,
                         coverPath = coverPath,
+                        coverVersion = coverPath?.let { File(it).lastModified() } ?: 0L,
                         title = metadata.title,
                         trackTitles = metadata.trackTitles
                     )

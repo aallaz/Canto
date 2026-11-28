@@ -536,6 +536,7 @@ private fun StoryTile(story: StoryFolder, isCurrent: Boolean, onClick: () -> Uni
         ) {
             StoryCover(
                 path = story.coverPath,
+                version = story.coverVersion,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -581,6 +582,7 @@ private fun PlayerScreen(
                     // Pochette carrée qui s'adapte à la hauteur disponible.
                     StoryCover(
                         path = state.story.coverPath,
+                        version = state.story.coverVersion,
                         modifier = Modifier
                             .fillMaxHeight()
                             .aspectRatio(1f)
@@ -741,10 +743,13 @@ private fun PlayerIcon(glyph: PlayerGlyph) {
 }
 
 @Composable
-fun StoryCover(path: String?, modifier: Modifier = Modifier) {
+fun StoryCover(path: String?, modifier: Modifier = Modifier, version: Long = 0L) {
     // Décodée hors du fil d'affichage, réduite et gardée en mémoire : le défilement ne saccade plus.
-    val bitmap by produceState(initialValue = path?.let(CoverCache::get), path) {
-        if (value == null && path != null) value = withContext(Dispatchers.IO) { CoverCache.load(path) }
+    // La clé contient la version : une pochette remplacée au même chemin est relue.
+    val key = path?.let { "$it|$version" }
+    val bitmap by produceState(initialValue = key?.let(CoverCache::get), key) {
+        value = key?.let(CoverCache::get)
+        if (value == null && path != null && key != null) value = withContext(Dispatchers.IO) { CoverCache.load(path, key) }
     }
 
     val image = bitmap
@@ -774,7 +779,7 @@ private object CoverCache {
 
     fun get(path: String): ImageBitmap? = cache.get(path)
 
-    fun load(path: String): ImageBitmap? = runCatching {
+    fun load(path: String, key: String = path): ImageBitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         var sample = 1
@@ -783,7 +788,7 @@ private object CoverCache {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.RGB_565
         }
-        BitmapFactory.decodeFile(path, options)?.asImageBitmap()?.also { cache.put(path, it) }
+        BitmapFactory.decodeFile(path, options)?.asImageBitmap()?.also { cache.put(key, it) }
     }.getOrNull()
 }
 

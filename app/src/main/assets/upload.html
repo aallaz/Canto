@@ -70,6 +70,11 @@
   #detail .cover { flex: none; width: 200px; align-self: center; aspect-ratio: 1; background: var(--frame); display: flex; align-items: center; justify-content: center;
                    font-size: 64px; overflow: hidden; }
   #detail .cover img { width: 100%; height: 100%; object-fit: cover; }
+  #detail .cover.editable { cursor: pointer; position: relative; }
+  #detail .cover.editable::after { content: '✎ Changer l’image'; position: absolute; left: 0; right: 0; bottom: 0; padding: 6px;
+    background: rgba(0, 0, 0, .65); color: #fff; font-size: 14px; font-weight: 700; text-align: center; opacity: 0; transition: opacity .15s; }
+  #detail .cover.editable:hover::after, #detail .cover.editing::after { opacity: 1; }
+  #detail .cover-edit { flex-wrap: wrap; }
   #detail ol { margin: 0; padding-left: 26px; flex: 1; }
   #detail .actions { margin-top: 4px; flex-wrap: nowrap; }
   #detail .actions > * { flex: 1; min-width: 0; white-space: nowrap; }
@@ -205,6 +210,8 @@ const $ = id => document.getElementById(id);
 let existing = [];
 let library = [];
 let openStory = null;
+// Fiche dont la pochette est en cours de modification (clic sur l'image de droite).
+let editingCover = null;
 let stories = [];
 let sending = false;
 // Éléments de l'envoi en cours : un ajout pendant l'envoi ne s'y mélange pas.
@@ -339,7 +346,7 @@ refreshLibrary();
 function coverBox(story) {
   const cover = el('div', { className: 'cover', textContent: story.hasCover ? '' : w().icon });
   if (story.hasCover) {
-    const img = el('img', { alt: '', loading: 'lazy', src: `/cover?id=${encodeURIComponent(story.id)}` });
+    const img = el('img', { alt: '', loading: 'lazy', src: `/cover?id=${encodeURIComponent(story.id)}&v=${story.coverVersion || 0}` });
     img.onerror = () => cover.replaceChildren(w().icon);
     cover.append(img);
   }
@@ -387,11 +394,17 @@ function renderLibrary() {
       el('div', { textContent: 'Choisis une tuile pour voir ses pistes, la télécharger ou la supprimer.' })));
   } else {
     const close = el('button', { className: 'close', textContent: '×', title: 'Fermer' });
-    close.onclick = () => { openStory = null; renderLibrary(); };
+    close.onclick = () => { openStory = null; editingCover = null; renderLibrary(); };
     const cover = coverBox(story);
+    const editing = editingCover === story.id;
+    cover.classList.add('editable');
+    if (editing) cover.classList.add('editing');
+    cover.title = story.hasCover ? 'Changer l’image' : 'Ajouter une image';
+    cover.onclick = () => { editingCover = editing ? null : story.id; renderLibrary(); };
     $('detail').replaceChildren(
       close,
       cover,
+      editing ? coverEditor(story) : '',
       el('h2', { textContent: story.title }),
       el('div', { className: 'info', textContent: `Dossier : ${story.folder} · ${plural(story.tracks.length, 'piste')} · ${size(story.bytes)}` }),
       el('div', { className: 'row actions' },
@@ -401,6 +414,56 @@ function renderLibrary() {
       el('div', { id: 'detailError', className: 'banner err', hidden: true }),
       el('ol', {}, story.tracks.map(t => el('li', { textContent: t }))));
   }
+}
+
+/** Sous l'image de la fiche : nouvelle pochette depuis l'ordinateur ou depuis un lien. */
+function coverEditor(story) {
+  const input = el('input', { type: 'file', accept: '.jpg,.jpeg,.png,image/jpeg,image/png', hidden: true });
+  const pick = el('button', { textContent: 'Charger une image…' });
+  const link = el('input', { type: 'text', placeholder: 'ou coller le lien d’une image (https://…)' });
+  const use = el('button', { className: 'secondary', textContent: 'Utiliser le lien' });
+  const cancel = el('button', { className: 'secondary', textContent: 'Annuler' });
+  const buttons = [pick, use, cancel];
+  const id = encodeURIComponent(story.id);
+
+  const send = async (path, options) => {
+    buttons.forEach(b => b.disabled = true);
+    pick.textContent = 'Envoi…';
+    $('detailError').hidden = true;
+    const before = story.coverVersion || 0;
+    let response;
+    try { response = await api(path, { method: 'POST', ...options }); } catch (e) { response = null; }
+    if (!response || !response.ok) {
+      $('detailError').hidden = false;
+      $('detailError').textContent = `⚠ ${response ? await response.text() : 'La boîte ne répond pas.'}`;
+      buttons.forEach(b => b.disabled = false);
+      pick.textContent = 'Charger une image…';
+      return;
+    }
+    editingCover = null;
+    // La boîte relit ses dossiers juste après : on attend que la nouvelle pochette apparaisse.
+    for (let attempt = 0; attempt < 15; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      try { await refreshLibrary(); } catch (e) { return; }
+      const updated = library.find(s => s.id === story.id);
+      if (!updated || (updated.coverVersion || 0) !== before) return;
+    }
+  };
+
+  input.onchange = () => {
+    const file = input.files[0];
+    if (file) send(`/api/cover?id=${id}`, { body: file });
+  };
+  pick.onclick = () => input.click();
+  const apply = () => {
+    const value = link.value.trim();
+    if (!/^https?:\/\/\S+$/i.test(value)) { link.classList.add('bad'); return; }
+    send(`/api/cover-url?id=${id}&url=${encodeURIComponent(value)}`, {});
+  };
+  use.onclick = apply;
+  link.onkeydown = e => { if (e.key === 'Enter') apply(); };
+  cancel.onclick = () => { editingCover = null; renderLibrary(); };
+  return el('div', { className: 'row cover-pick cover-edit' }, pick, input, link, use, cancel);
 }
 
 function deleteButton(story) {

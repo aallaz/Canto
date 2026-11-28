@@ -174,6 +174,31 @@ class WifiTransferServer(
                     else -> receiveFile(File(target.dir, folder), name, length, input)
                 }
                 if (error == null) {
+                    // Une seule pochette : un ancien cover.jpg resterait prioritaire sur le nouveau cover.png.
+                    if (name!!.substringBeforeLast('.').equals("cover", ignoreCase = true)) {
+                        removeOtherCovers(File(target.dir!!, folder!!), keep = name)
+                    }
+                    onFilesChanged()
+                    respond(output, 200, TEXT, "OK")
+                } else {
+                    respond(output, 500, TEXT, error)
+                }
+            }
+
+            // Changer la pochette d'une histoire déjà sur la boîte (?id=chemin) : image dans le corps.
+            request.method == "POST" && request.path == "/api/cover" -> {
+                val length = request.headers["content-length"]?.toLongOrNull()
+                    ?: return respond(output, 411, TEXT, "Taille manquante")
+                val story = findFolder(request)
+                val error = when {
+                    story == null -> "Histoire introuvable".also { drain(input, length) }
+                    length > MAX_COVER_BYTES -> "Image trop lourde (plus de 15 Mo)".also { drain(input, length) }
+                    else -> {
+                        val bytes = readBody(input, length)
+                        if (bytes == null) "Envoi interrompu" else writeCover(bytes, File(story.path))
+                    }
+                }
+                if (error == null) {
                     onFilesChanged()
                     respond(output, 200, TEXT, "OK")
                 } else {
@@ -183,11 +208,15 @@ class WifiTransferServer(
 
             // Pochette depuis un lien web : la boîte télécharge elle-même l'image (pas de blocage du navigateur).
             request.method == "POST" && request.path == "/api/cover-url" -> {
-                val folder = sanitize(request.query["folder"])
-                    ?: return respond(output, 400, TEXT, "Nom de dossier invalide")
                 val link = request.query["url"].orEmpty()
-                val dir = transferTarget(category(request)).dir?.let { File(it, folder) }
-                    ?: return respond(output, 500, TEXT, "Aucun dossier accessible en écriture")
+                val dir = if (request.query["id"] != null) {
+                    findFolder(request)?.let { File(it.path) } ?: return respond(output, 404, TEXT, "Histoire introuvable")
+                } else {
+                    val folder = sanitize(request.query["folder"])
+                        ?: return respond(output, 400, TEXT, "Nom de dossier invalide")
+                    transferTarget(category(request)).dir?.let { File(it, folder) }
+                        ?: return respond(output, 500, TEXT, "Aucun dossier accessible en écriture")
+                }
                 val error = downloadCover(link, dir)
                 if (error == null) {
                     onFilesChanged()
@@ -219,6 +248,8 @@ class WifiTransferServer(
                     .put("folder", story.name)
                     .put("title", story.displayTitle())
                     .put("hasCover", story.coverPath != null)
+                    // Change quand la pochette change : le navigateur ne garde pas l'ancienne en cache.
+                    .put("coverVersion", story.coverPath?.let { File(it).lastModified() } ?: 0L)
                     .put("bytes", files.sumOf { it.length() })
                     .put("tracks", JSONArray(files.mapIndexed { index, file -> story.trackName(file, index) }))
             )
@@ -263,6 +294,25 @@ class WifiTransferServer(
         }
         if (problem != null) partial.delete()
         return problem
+    }
+
+    /** Supprime les cover.* et folder.* du dossier, sauf [keep]. */
+    private fun removeOtherCovers(dir: File, keep: String?) {
+        dir.listFiles()
+            ?.filter { it.isFile && it.name != keep && it.nameWithoutExtension.lowercase() in setOf("cover", "folder") }
+            ?.forEach { it.delete() }
+    }
+
+    /** Lit exactement [length] octets ; null si la connexion coupe avant. */
+    private fun readBody(input: InputStream, length: Long): ByteArray? {
+        val bytes = ByteArray(length.toInt())
+        var offset = 0
+        while (offset < bytes.size) {
+            val read = input.read(bytes, offset, bytes.size - offset)
+            if (read < 0) return null
+            offset += read
+        }
+        return bytes
     }
 
     private fun drain(input: InputStream, length: Long) {
@@ -393,15 +443,19 @@ class WifiTransferServer(
                 connection.disconnect()
             }
         }.getOrElse { return "Téléchargement impossible (${it.message}). La boîte est-elle connectée à Internet ?" }
+        return writeCover(bytes, dir)
+    }
 
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return "Ce lien ne mène pas à une image."
+    /** Enregistre l'image comme unique pochette du dossier (jpg / png gardés, autre format converti en jpg). */
+    private fun writeCover(bytes: ByteArray, dir: File): String? {
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return "Ce fichier n'est pas une image lisible."
         val isPng = bytes.size > 4 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()
         val isJpeg = bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
         return runCatching {
             check(dir.isDirectory || dir.mkdirs()) { "impossible de créer le dossier" }
-            // Une seule pochette : l'ancienne (autre format) ne doit pas rester prioritaire.
-            dir.listFiles()?.filter { it.isFile && it.nameWithoutExtension.equals("cover", ignoreCase = true) }?.forEach { it.delete() }
             val target = File(dir, if (isPng) "cover.png" else "cover.jpg")
+            // Une seule pochette : l'ancienne (autre format) ne doit pas rester prioritaire.
+            removeOtherCovers(dir, keep = null)
             if (isPng || isJpeg) {
                 target.writeBytes(bytes)
             } else {
