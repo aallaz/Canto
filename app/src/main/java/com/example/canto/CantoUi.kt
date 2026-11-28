@@ -21,6 +21,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -977,16 +978,19 @@ private fun SettingsContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SettingsLabel("RÉGLAGES")
-            Box(modifier = Modifier.weight(1f)) {
-                SettingsText(
-                    "Batterie ${if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "?"} · " +
-                        "Stockage ${if (state.storageUsedPercent >= 0) "${state.storageUsedPercent}%" else "?"} · " +
-                        "version ${state.update.currentVersion}"
-                )
-            }
+            Text(
+                "Batterie ${if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "?"} · " +
+                    "Stockage ${if (state.storageUsedPercent >= 0) "${state.storageUsedPercent}%" else "?"} · " +
+                    "version ${state.update.currentVersion}",
+                color = CantoColors.Text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             if (!unlocked) {
-                BrutalButton("🔒 CODE PARENT", CantoColors.Secondary, onUnlock, Modifier.width(200.dp), CantoColors.Text, compact = true)
+                // Cadenas : demande le code parent et affiche les options cachées.
+                BrutalButton("🔒", CantoColors.Secondary, onUnlock, Modifier.width(64.dp), CantoColors.Text, compact = true)
             }
             CloseButton(actions::onClose)
         }
@@ -1023,7 +1027,7 @@ private fun SettingsContent(
         }
 
         SectionTitle("TÉLÉPHONE")
-        BrutalButton("ÉTEINDRE", CantoColors.Ember, actions::onPowerOff, Modifier.fillMaxWidth(), compact = true)
+        RightButton("ÉTEINDRE", CantoColors.Ember, actions::onPowerOff)
         if (unlocked) {
             BrutalButton("QUITTER VERS ANDROID", CantoColors.Secondary, actions::onExitApp, Modifier.fillMaxWidth(), CantoColors.Text, compact = true)
         }
@@ -1067,7 +1071,7 @@ private fun PlaybackSettings(state: SettingsUiState, actions: SettingsActions) {
     )
     CheckRow("Finir la piste avant l'arrêt", state.sleepWaitTrackEnd, actions::onToggleSleepWaitTrackEnd)
     CheckRow("Éteindre le téléphone à la fin", state.sleepPowerOff, actions::onToggleSleepPowerOff)
-    SettingsLabel("MUSIQUE")
+    SectionTitle("MUSIQUE")
     CheckRow("Aléatoire", state.musicShuffle, actions::onToggleShuffle)
     CheckRow("Répéter l'album", state.musicRepeat, actions::onToggleRepeat)
 }
@@ -1266,7 +1270,7 @@ private fun UpdateSettings(update: UpdateUiState, actions: SettingsActions) {
         else "Version ${update.currentVersion} installée."
     )
     if (update.message.isNotEmpty()) SettingsText(update.message)
-    BrutalButton(
+    RightButton(
         when {
             update.isBusy -> "TÉLÉCHARGEMENT…"
             update.availableVersion != null -> "INSTALLER ${update.availableVersion}"
@@ -1279,10 +1283,16 @@ private fun UpdateSettings(update: UpdateUiState, actions: SettingsActions) {
                 update.availableVersion != null -> actions.onInstallUpdate()
                 else -> actions.onCheckUpdate()
             }
-        },
-        Modifier.fillMaxWidth(),
-        compact = true
+        }
     )
+}
+
+/** Petit bouton aligné à droite : un tiers de la largeur, élargi si le texte ne tient pas sur une ligne. */
+@Composable
+private fun RightButton(text: String, color: Color, onClick: () -> Unit) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        BrutalButton(text, color, onClick, Modifier.widthIn(min = maxWidth / 3).width(IntrinsicSize.Max), compact = true)
+    }
 }
 
 @Composable
