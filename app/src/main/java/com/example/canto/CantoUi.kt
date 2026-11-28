@@ -64,6 +64,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -149,6 +150,7 @@ data class SettingsUiState(
     val sleepMinutesLeft: Int? = null,
     val sleepWaitTrackEnd: Boolean = true,
     val sleepPowerOff: Boolean = false,
+    val wifiAutoOff: Boolean = true,
     val musicShuffle: Boolean = false,
     val musicRepeat: Boolean = false
 )
@@ -190,6 +192,7 @@ interface SettingsActions {
     fun onToggleSleepTimer()
     fun onToggleSleepWaitTrackEnd()
     fun onToggleSleepPowerOff()
+    fun onToggleWifiAutoOff()
     fun onToggleShuffle()
     fun onToggleRepeat()
 }
@@ -794,21 +797,27 @@ private fun duotone(dark: Color, light: Color): ColorFilter {
     )
 }
 
-private enum class PinStage { Create, Confirm, Enter, Unlocked }
+private enum class PinStage { Create, Confirm, Enter }
 
+/**
+ * Réglages sur une seule page. Les options publiques marchent tout de suite ; les options parent sont
+ * estompées avec un cadenas : les toucher demande le code, qui déverrouille tout jusqu'à la fermeture.
+ */
 @Composable
 private fun SettingsOverlay(state: SettingsUiState, actions: SettingsActions) {
-    var stage by remember {
-        mutableStateOf(
-            when {
-                !actions.isPinEnabled() -> PinStage.Unlocked
-                actions.hasPin() -> PinStage.Enter
-                else -> PinStage.Create
-            }
-        )
-    }
+    var unlocked by remember { mutableStateOf(!actions.isPinEnabled()) }
+    // null : la liste des réglages ; sinon le clavier du code.
+    var stage by remember { mutableStateOf<PinStage?>(null) }
     var firstPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf("") }
+    val requestUnlock = {
+        pinError = ""
+        stage = if (actions.hasPin()) PinStage.Enter else PinStage.Create
+    }
+    val closePad = {
+        pinError = ""
+        stage = null
+    }
 
     Box(
         modifier = Modifier
@@ -826,7 +835,7 @@ private fun SettingsOverlay(state: SettingsUiState, actions: SettingsActions) {
             modifier = Modifier
                 .padding(12.dp)
                 // Clavier du code : panneau étroit ; réglages : large.
-                .widthIn(max = if (stage == PinStage.Unlocked) 680.dp else 360.dp)
+                .widthIn(max = if (stage == null) 680.dp else 360.dp)
                 // Empêche un clic dans le panneau de fermer les réglages.
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -838,7 +847,7 @@ private fun SettingsOverlay(state: SettingsUiState, actions: SettingsActions) {
                 PinStage.Create -> PinPad(
                     title = "Nouveau code parent",
                     error = pinError,
-                    onClose = actions::onClose,
+                    onClose = closePad,
                     onComplete = { pin ->
                         firstPin = pin
                         pinError = ""
@@ -849,12 +858,13 @@ private fun SettingsOverlay(state: SettingsUiState, actions: SettingsActions) {
                 PinStage.Confirm -> PinPad(
                     title = "Confirme le code",
                     error = pinError,
-                    onClose = actions::onClose,
+                    onClose = closePad,
                     onComplete = { pin ->
                         if (pin == firstPin) {
                             actions.savePin(pin)
                             pinError = ""
-                            stage = PinStage.Unlocked
+                            unlocked = true
+                            stage = null
                         } else {
                             pinError = "Les codes ne correspondent pas"
                             stage = PinStage.Create
@@ -865,21 +875,27 @@ private fun SettingsOverlay(state: SettingsUiState, actions: SettingsActions) {
                 PinStage.Enter -> PinPad(
                     title = "Code parent",
                     error = pinError,
-                    onClose = actions::onClose,
+                    onClose = closePad,
                     onComplete = { pin ->
                         if (actions.checkPin(pin)) {
                             pinError = ""
-                            stage = PinStage.Unlocked
+                            unlocked = true
+                            stage = null
                         } else {
                             pinError = "Code incorrect"
                         }
                     }
                 )
 
-                PinStage.Unlocked -> SettingsContent(
+                null -> SettingsContent(
                     state = state,
                     actions = actions,
-                    onChangePin = { stage = PinStage.Create }
+                    unlocked = unlocked,
+                    onUnlock = requestUnlock,
+                    onChangePin = {
+                        pinError = ""
+                        stage = PinStage.Create
+                    }
                 )
             }
         }
@@ -939,25 +955,18 @@ private fun PinPad(
     }
 }
 
-/** Sous-menus des réglages ; null = page d'accueil (boutons). */
-private enum class SettingsPage(val title: String) {
-    Playback("LECTURE ET MINUTERIE"),
-    SoundScreen("SON ET ÉCRAN"),
-    Wifi("WI-FI ET TRANSFERT"),
-    Speaker("ENCEINTE"),
-    Update("MISE À JOUR"),
-    Folders("DOSSIERS"),
-    CodeKiosk("CODE ET KIOSQUE")
-}
-
+/**
+ * Une seule page, par sections. Publiques : minuterie, musique, Wi-Fi marche/arrêt, Bluetooth et enceintes,
+ * mise à jour, éteindre. Tout le reste est dans des blocs [Locked].
+ */
 @Composable
 private fun SettingsContent(
     state: SettingsUiState,
     actions: SettingsActions,
+    unlocked: Boolean,
+    onUnlock: () -> Unit,
     onChangePin: () -> Unit
 ) {
-    var page by remember { mutableStateOf<SettingsPage?>(null) }
-
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
@@ -969,79 +978,109 @@ private fun SettingsContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val current = page
-            if (current == null) {
-                SettingsLabel("RÉGLAGES")
-                Box(modifier = Modifier.weight(1f)) {
-                    SettingsText(
-                        "Batterie ${if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "?"} · " +
-                            "Stockage ${if (state.storageUsedPercent >= 0) "${state.storageUsedPercent}%" else "?"} · " +
-                            "version ${state.update.currentVersion}"
-                    )
-                }
-            } else {
-                BrutalButton("‹ RETOUR", CantoColors.Secondary, { page = null }, Modifier.width(130.dp), CantoColors.Text, compact = true)
-                Box(modifier = Modifier.weight(1f)) { SettingsLabel(current.title) }
+            SettingsLabel("RÉGLAGES")
+            Box(modifier = Modifier.weight(1f)) {
+                SettingsText(
+                    "Batterie ${if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "?"} · " +
+                        "Stockage ${if (state.storageUsedPercent >= 0) "${state.storageUsedPercent}%" else "?"} · " +
+                        "version ${state.update.currentVersion}"
+                )
+            }
+            if (!unlocked) {
+                BrutalButton("🔒 CODE", CantoColors.Secondary, onUnlock, Modifier.width(130.dp), CantoColors.Text, compact = true)
             }
             CloseButton(actions::onClose)
-        }
-
-        when (page) {
-            null -> SettingsHome(state, onOpen = { page = it }, actions = actions)
-            SettingsPage.Playback -> PlaybackSettings(state, actions)
-            SettingsPage.SoundScreen -> SoundScreenSettings(state, actions)
-            SettingsPage.Wifi -> WifiSettings(state, actions)
-            SettingsPage.Speaker -> {
-                BluetoothSection(state.bluetooth, actions)
-                KioskPauseButton(state, actions)
-            }
-            SettingsPage.Update -> UpdateSettings(state.update, actions)
-            SettingsPage.Folders -> FolderSettings(state, actions)
-            SettingsPage.CodeKiosk -> CodeKioskSettings(state, actions, onChangePin)
         }
 
         if (state.info.isNotEmpty()) {
             Text(state.info, color = CantoColors.Warning, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
+
+        SectionTitle("LECTURE ET MINUTERIE")
+        PlaybackSettings(state, actions)
+
+        SectionTitle("SON ET ÉCRAN")
+        Locked(unlocked, onUnlock) { SoundScreenSettings(state, actions) }
+
+        SectionTitle("WI-FI ET TRANSFERT")
+        WifiToggle(state, actions)
+        Locked(unlocked, onUnlock) { WifiSettings(state, actions) }
+
+        SectionTitle("ENCEINTE")
+        BluetoothSection(state.bluetooth, actions)
+        if (state.bluetooth.isAvailable && state.bluetooth.isEnabled) {
+            Locked(unlocked, onUnlock) { BluetoothPairing(actions) }
+        }
+
+        SectionTitle("MISE À JOUR")
+        UpdateSettings(state.update, actions)
+
+        SectionTitle("DOSSIERS")
+        Locked(unlocked, onUnlock) { FolderSettings(state, actions) }
+
+        SectionTitle("CODE ET KIOSQUE")
+        Locked(unlocked, onUnlock) { CodeKioskSettings(state, actions, onChangePin) }
+
+        SectionTitle("TÉLÉPHONE")
+        BrutalButton("ÉTEINDRE", CantoColors.Ember, actions::onPowerOff, Modifier.fillMaxWidth(), compact = true)
+        Locked(unlocked, onUnlock) {
+            BrutalButton("QUITTER VERS ANDROID", CantoColors.Secondary, actions::onExitApp, Modifier.fillMaxWidth(), CantoColors.Text, compact = true)
+        }
     }
 }
 
-/** Page d'accueil : un bouton par sous-menu, puis éteindre et quitter. */
+/** Titre de section, avec un trait au-dessus pour séparer les blocs de la liste. */
 @Composable
-private fun SettingsHome(state: SettingsUiState, onOpen: (SettingsPage) -> Unit, actions: SettingsActions) {
-    val update = state.update
-    val pages = listOf(
-        SettingsPage.Playback to if (state.sleepMinutesLeft != null) CantoColors.Amber else CantoColors.Teal,
-        SettingsPage.SoundScreen to CantoColors.Teal,
-        SettingsPage.Wifi to when {
-            state.wifiUrl != null -> CantoColors.Amber
-            state.wifi.enabled -> CantoColors.Teal
-            else -> CantoColors.Secondary
-        },
-        SettingsPage.Speaker to if (state.bluetooth.isEnabled) CantoColors.Teal else CantoColors.Secondary,
-        SettingsPage.Update to if (update.availableVersion != null) CantoColors.Amber else CantoColors.Teal,
-        SettingsPage.Folders to if (state.needsAllFilesAccess) CantoColors.Amber else CantoColors.Teal,
-        SettingsPage.CodeKiosk to CantoColors.Teal
-    )
-    // Lecture et minuterie seule en pleine largeur, puis les autres pages par trois.
-    (listOf(pages.take(1)) + pages.drop(1).chunked(3)).forEach { line ->
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            line.forEach { (target, color) ->
-                val label = when {
-                    target == SettingsPage.Playback && state.sleepMinutesLeft != null -> "MINUTERIE : ${sleepLeftLabel(state.sleepMinutesLeft)}"
-                    target == SettingsPage.Wifi && state.wifiUrl != null -> "TRANSFERT : ACTIF"
-                    target == SettingsPage.Wifi && !state.wifi.enabled -> "WI-FI : DÉSACTIVÉ"
-                    target == SettingsPage.Speaker && state.bluetooth.isAvailable && !state.bluetooth.isEnabled -> "BLUETOOTH : DÉSACTIVÉ"
-                    target == SettingsPage.Update && update.availableVersion != null -> "MISE À JOUR : ${update.availableVersion}"
-                    else -> target.title
-                }
-                BrutalButton(label, color, { onOpen(target) }, Modifier.weight(1f))
-            }
-        }
+private fun SectionTitle(text: String) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(CantoColors.Text.copy(alpha = 0.25f))
+        )
+        Text(text, color = CantoColors.Amber, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, maxLines = 1)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        BrutalButton("ÉTEINDRE", CantoColors.Ember, actions::onPowerOff, Modifier.weight(1f), compact = true)
-        BrutalButton("QUITTER VERS ANDROID", CantoColors.Secondary, actions::onExitApp, Modifier.weight(1f), CantoColors.Text, compact = true)
+}
+
+/**
+ * Bloc réservé aux parents. Verrouillé : contenu estompé et non touchable, un toucher n'importe où
+ * dans le bloc ouvre le clavier du code.
+ */
+@Composable
+private fun Locked(unlocked: Boolean, onUnlock: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (unlocked) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        return
+    }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().alpha(0.3f),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content
+        )
+        // Par-dessus le contenu : intercepte tous les touchers (curseurs compris).
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onUnlock
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "🔒 CODE PARENT",
+                color = CantoColors.Text,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier
+                    .background(CantoColors.Surface)
+                    .border(3.dp, CantoColors.Text)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            )
+        }
     }
 }
 
@@ -1068,33 +1107,47 @@ private fun PlaybackSettings(state: SettingsUiState, actions: SettingsActions) {
         Modifier.fillMaxWidth(),
         compact = true
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        ToggleButton("FINIR LA PISTE", state.sleepWaitTrackEnd, actions::onToggleSleepWaitTrackEnd, Modifier.weight(1f))
-        ToggleButton("ÉTEINDRE LE TÉLÉPHONE", state.sleepPowerOff, actions::onToggleSleepPowerOff, Modifier.weight(1f))
-    }
+    CheckRow("Finir la piste avant l'arrêt", state.sleepWaitTrackEnd, actions::onToggleSleepWaitTrackEnd)
+    CheckRow("Éteindre le téléphone à la fin", state.sleepPowerOff, actions::onToggleSleepPowerOff)
     SettingsText(
         "La minuterie démarre quand on la lance et ne sert qu'une fois. Toucher l'écran ne la relance pas. " +
             "À la fin, le son baisse doucement puis la lecture s'arrête et l'écran passe au noir."
     )
     SettingsLabel("MUSIQUE")
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        ToggleButton("ALÉATOIRE", state.musicShuffle, actions::onToggleShuffle, Modifier.weight(1f))
-        ToggleButton("RÉPÉTER L'ALBUM", state.musicRepeat, actions::onToggleRepeat, Modifier.weight(1f))
-    }
+    CheckRow("Aléatoire", state.musicShuffle, actions::onToggleShuffle)
+    CheckRow("Répéter l'album", state.musicRepeat, actions::onToggleRepeat)
     SettingsText("L'ordre aléatoire s'applique au prochain album lancé ; les histoires restent toujours dans l'ordre.")
 }
 
-/** Bouton d'option : « LIBELLÉ : OUI » coloré, ou « LIBELLÉ : NON » estompé. */
+/** Ligne d'option à cocher : toute la ligne est touchable. */
 @Composable
-private fun ToggleButton(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    BrutalButton(
-        "$label : ${if (enabled) "OUI" else "NON"}",
-        if (enabled) CantoColors.Teal else CantoColors.Secondary,
-        onClick,
-        modifier,
-        if (enabled) CantoColors.OnAccent else CantoColors.Text,
-        compact = true
-    )
+private fun CheckRow(label: String, checked: Boolean, onClick: () -> Unit, detail: String = "") {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .background(if (checked) CantoColors.Teal else CantoColors.Background)
+                .border(3.dp, if (checked) CantoColors.Teal else CantoColors.Text),
+            contentAlignment = Alignment.Center
+        ) {
+            if (checked) {
+                Text("✓", color = CantoColors.OnAccent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, color = CantoColors.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (detail.isNotEmpty()) {
+                Text(detail, color = CantoColors.Text.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
 }
 
 @Composable
@@ -1122,27 +1175,31 @@ private fun SoundScreenSettings(state: SettingsUiState, actions: SettingsActions
         steps = (delays.size - 2).coerceAtLeast(0)
     )
     if (VolumeNormalizer.isAvailable) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                SettingsText("Normaliser : les histoires et chansons enregistrées trop fort ou trop doucement sont ramenées au même niveau.")
-            }
-            BrutalButton(
-                if (state.normalizeVolume) "NORMALISER : OUI" else "NORMALISER : NON",
-                if (state.normalizeVolume) CantoColors.Teal else CantoColors.Secondary,
-                actions::onToggleNormalize,
-                Modifier.width(230.dp),
-                if (state.normalizeVolume) CantoColors.OnAccent else CantoColors.Text,
-                compact = true
-            )
-        }
+        CheckRow(
+            "Normaliser le volume",
+            state.normalizeVolume,
+            actions::onToggleNormalize,
+            "Les enregistrements trop forts ou trop doux sont ramenés au même niveau."
+        )
     }
 }
 
-/** Wi-Fi : activer, choisir un réseau (mot de passe si besoin), puis transfert depuis un navigateur. */
+/** Wi-Fi marche / arrêt : accessible sans code. */
+@Composable
+private fun WifiToggle(state: SettingsUiState, actions: SettingsActions) {
+    CheckRow(
+        "Wi-Fi",
+        state.wifi.enabled,
+        actions::onWifiToggle,
+        when {
+            !state.wifi.enabled -> "Coupé : il ne sert qu'aux transferts et aux mises à jour."
+            state.wifi.connectedSsid != null -> "Connecté à « ${state.wifi.connectedSsid} »."
+            else -> "Non connecté."
+        }
+    )
+}
+
+/** Wi-Fi (parent) : coupure automatique, choix du réseau (mot de passe si besoin), transfert. */
 @Composable
 private fun WifiSettings(state: SettingsUiState, actions: SettingsActions) {
     val wifi = state.wifi
@@ -1194,32 +1251,22 @@ private fun WifiSettings(state: SettingsUiState, actions: SettingsActions) {
         return
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        BrutalButton(
-            if (wifi.enabled) "WI-FI : ACTIVÉ" else "WI-FI : DÉSACTIVÉ",
-            if (wifi.enabled) CantoColors.Teal else CantoColors.Secondary,
-            actions::onWifiToggle,
-            Modifier.weight(1f),
-            if (wifi.enabled) CantoColors.OnAccent else CantoColors.Text,
-            compact = true
-        )
-        if (wifi.enabled) {
-            BrutalButton(
-                if (wifi.scanning) "RECHERCHE…" else "RECHERCHER",
-                CantoColors.Teal,
-                actions::onWifiScan,
-                Modifier.weight(1f),
-                compact = true
-            )
-        }
-    }
+    CheckRow(
+        "Couper le Wi-Fi après ${AppSettings.WIFI_AUTO_OFF_MINUTES} min",
+        state.wifiAutoOff,
+        actions::onToggleWifiAutoOff,
+        "Sans transfert en cours. Les mises à jour ne sont reçues que Wi-Fi allumé."
+    )
 
-    if (!wifi.enabled) {
-        SettingsText("Wi-Fi coupé : la boîte fonctionne sans, il ne sert qu'aux transferts et aux mises à jour.")
-        return
-    }
+    if (!wifi.enabled) return
 
-    SettingsText(wifi.connectedSsid?.let { "Connecté à « $it »." } ?: "Non connecté : choisis un réseau.")
+    BrutalButton(
+        if (wifi.scanning) "RECHERCHE…" else "RECHERCHER UN RÉSEAU",
+        CantoColors.Teal,
+        actions::onWifiScan,
+        Modifier.fillMaxWidth(),
+        compact = true
+    )
     if (wifi.networks.isEmpty()) {
         SettingsText(if (wifi.scanning) "Recherche des réseaux…" else "Aucun réseau dans la liste : appuie sur Rechercher.")
     }
@@ -1328,21 +1375,16 @@ private fun FolderSettings(state: SettingsUiState, actions: SettingsActions) {
 @Composable
 private fun CodeKioskSettings(state: SettingsUiState, actions: SettingsActions, onChangePin: () -> Unit) {
     var confirmRemoveOwner by remember { mutableStateOf(false) }
-    SettingsLabel("CODE PARENT")
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        BrutalButton(
-            if (state.pinEnabled) "CODE : ACTIVÉ" else "CODE : DÉSACTIVÉ",
-            if (state.pinEnabled) CantoColors.Secondary else CantoColors.Ember,
-            {
-                actions.onTogglePin()
-                if (!state.pinEnabled && !actions.hasPin()) onChangePin()
-            },
-            Modifier.weight(1f),
-            if (state.pinEnabled) CantoColors.Text else CantoColors.OnAccent,
-            compact = true
-        )
-        BrutalButton("CHANGER LE CODE", CantoColors.Secondary, onChangePin, Modifier.weight(1f), CantoColors.Text, compact = true)
-    }
+    CheckRow(
+        "Code parent",
+        state.pinEnabled,
+        {
+            actions.onTogglePin()
+            if (!state.pinEnabled && !actions.hasPin()) onChangePin()
+        },
+        if (state.pinEnabled) "Demandé pour les options marquées d'un cadenas." else "Désactivé : toutes les options sont libres."
+    )
+    BrutalButton("CHANGER LE CODE", CantoColors.Secondary, onChangePin, Modifier.fillMaxWidth(), CantoColors.Text, compact = true)
     SettingsLabel("KIOSQUE")
     SettingsText(
         when {
@@ -1411,11 +1453,10 @@ private fun BluetoothSection(state: BluetoothUiState, actions: SettingsActions) 
     when {
         !state.isAvailable -> SettingsText("Bluetooth non disponible sur cet appareil.")
         !state.isEnabled -> {
-            BrutalButton("BLUETOOTH : DÉSACTIVÉ", CantoColors.Secondary, actions::onBluetoothToggle, Modifier.fillMaxWidth(), CantoColors.Text, compact = true)
-            SettingsText("Bluetooth coupé : il ne sert qu'aux enceintes. Le couper économise la batterie.")
+            CheckRow("Bluetooth", false, actions::onBluetoothToggle, "Coupé : il ne sert qu'aux enceintes. Le couper économise la batterie.")
         }
         else -> {
-            BrutalButton("BLUETOOTH : ACTIVÉ", CantoColors.Teal, actions::onBluetoothToggle, Modifier.fillMaxWidth(), compact = true)
+            CheckRow("Bluetooth", true, actions::onBluetoothToggle)
             if (state.speakers.isEmpty()) {
                 SettingsText("Aucune enceinte. Mets l'enceinte en mode appairage puis appuie sur Rechercher.")
             }
@@ -1450,24 +1491,27 @@ private fun BluetoothSection(state: BluetoothUiState, actions: SettingsActions) 
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                BrutalButton(
-                    if (state.isScanning) "RECHERCHE…" else "RECHERCHER",
-                    CantoColors.Teal,
-                    actions::onBluetoothScan,
-                    Modifier.weight(1f),
-                    compact = true
-                )
-                BrutalButton("ASSOCIER (ANDROID)", CantoColors.Secondary, actions::onOpenBluetoothSettings, Modifier.weight(1f), CantoColors.Text, compact = true)
-            }
-            // En mode kiosque, Android ne peut pas afficher la fenêtre du code d'association.
-            SettingsText(
-                "Voiture, téléphone ou appareil à code : « Associer (Android) » met le kiosque en pause 5 min. " +
-                    "Lancer l'association depuis l'autre appareil, puis valider le code dans la fenêtre ou la notification d'Android " +
-                    "(glisser depuis le haut de l'écran)."
+            BrutalButton(
+                if (state.isScanning) "RECHERCHE…" else "RECHERCHER UNE ENCEINTE",
+                CantoColors.Teal,
+                actions::onBluetoothScan,
+                Modifier.fillMaxWidth(),
+                compact = true
             )
         }
     }
+}
+
+/** Association par les réglages d'Android (parent) : sort du kiosque pendant 5 min. */
+@Composable
+private fun BluetoothPairing(actions: SettingsActions) {
+    BrutalButton("ASSOCIER (ANDROID)", CantoColors.Secondary, actions::onOpenBluetoothSettings, Modifier.fillMaxWidth(), CantoColors.Text, compact = true)
+    // En mode kiosque, Android ne peut pas afficher la fenêtre du code d'association.
+    SettingsText(
+        "Voiture, téléphone ou appareil à code : « Associer (Android) » met le kiosque en pause 5 min. " +
+            "Lancer l'association depuis l'autre appareil, puis valider le code dans la fenêtre ou la notification d'Android " +
+            "(glisser depuis le haut de l'écran)."
+    )
 }
 
 private fun formatDelay(seconds: Int): String = if (seconds < 60) "$seconds S" else "${seconds / 60} MIN"

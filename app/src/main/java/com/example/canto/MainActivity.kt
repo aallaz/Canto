@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
     private val sleepTimerMinutesState: MutableState<Int> = mutableStateOf(AppSettings.DEFAULT_SLEEP_TIMER_MINUTES)
     private val sleepWaitTrackEndState: MutableState<Boolean> = mutableStateOf(true)
     private val sleepPowerOffState: MutableState<Boolean> = mutableStateOf(false)
+    private val wifiAutoOffState: MutableState<Boolean> = mutableStateOf(true)
     /** Minutes restantes (0 = attente de la fin de la piste), null si la minuterie ne tourne pas. */
     private val sleepMinutesLeftState: MutableState<Int?> = mutableStateOf(null)
     private var sleepEndAt = 0L
@@ -396,6 +397,11 @@ class MainActivity : ComponentActivity() {
             settings.sleepPowerOff = !sleepPowerOffState.value
             sleepPowerOffState.value = settings.sleepPowerOff
         }
+        override fun onToggleWifiAutoOff() {
+            settings.wifiAutoOff = !wifiAutoOffState.value
+            wifiAutoOffState.value = settings.wifiAutoOff
+            scheduleWifiAutoOff()
+        }
         override fun onToggleShuffle() {
             settings.musicShuffle = !musicShuffleState.value
             musicShuffleState.value = settings.musicShuffle
@@ -422,6 +428,7 @@ class MainActivity : ComponentActivity() {
         sleepTimerMinutesState.value = settings.sleepTimerMinutes
         sleepWaitTrackEndState.value = settings.sleepWaitTrackEnd
         sleepPowerOffState.value = settings.sleepPowerOff
+        wifiAutoOffState.value = settings.wifiAutoOff
         applyPalette()
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         speakers = BluetoothSpeakers(this) { state -> runOnUiThread { bluetoothState.value = state } }
@@ -473,7 +480,13 @@ class MainActivity : ComponentActivity() {
         refreshVolume()
         runCatching { connectivityManager.registerDefaultNetworkCallback(networkCallback) }
         if (hasPermissions(bluetoothConnectPermissions())) speakers.start()
-        wifiNetworks = WifiNetworks(this) { state -> runOnUiThread { wifiState.value = state } }
+        wifiNetworks = WifiNetworks(this) { state ->
+            runOnUiThread {
+                val justEnabled = state.enabled && !wifiState.value.enabled
+                wifiState.value = state
+                if (justEnabled) scheduleWifiAutoOff()
+            }
+        }
         wifiNetworks.start()
         mainHandler.postDelayed(updateCheckRunnable, FIRST_UPDATE_CHECK_DELAY_MS)
         mainHandler.postDelayed(savePlaybackRunnable, SAVE_PLAYBACK_INTERVAL_MS)
@@ -547,6 +560,7 @@ class MainActivity : ComponentActivity() {
                             sleepMinutesLeft = sleepMinutesLeftState.value,
                             sleepWaitTrackEnd = sleepWaitTrackEndState.value,
                             sleepPowerOff = sleepPowerOffState.value,
+                            wifiAutoOff = wifiAutoOffState.value,
                             musicShuffle = musicShuffleState.value,
                             musicRepeat = musicRepeatState.value
                         )
@@ -624,6 +638,7 @@ class MainActivity : ComponentActivity() {
         if (playbackWakeLock.isHeld) playbackWakeLock.release()
         if (playbackCpuLock.isHeld) playbackCpuLock.release()
         mainHandler.removeCallbacks(idleRunnable)
+        mainHandler.removeCallbacks(wifiAutoOffRunnable)
         mainHandler.removeCallbacks(endVolumePreview)
         mainHandler.removeCallbacks(updateCheckRunnable)
         mainHandler.removeCallbacks(savePlaybackRunnable)
@@ -1415,6 +1430,7 @@ class MainActivity : ComponentActivity() {
             transferServer.stop()
             wifiUrlState.value = null
             scheduleSleep()
+            scheduleWifiAutoOff()
             return
         }
         if (!transferServer.start()) {
@@ -1485,6 +1501,26 @@ class MainActivity : ComponentActivity() {
     }
 
     // --- Wi-Fi ---
+
+    private val wifiAutoOffRunnable = Runnable { autoSwitchWifiOff() }
+
+    /** Relance le délai de coupure automatique : à l'allumage du Wi-Fi et à la fin d'un transfert. */
+    private fun scheduleWifiAutoOff() {
+        mainHandler.removeCallbacks(wifiAutoOffRunnable)
+        if (settings.wifiAutoOff && wifiState.value.enabled) {
+            mainHandler.postDelayed(wifiAutoOffRunnable, AppSettings.WIFI_AUTO_OFF_MINUTES * 60_000L)
+        }
+    }
+
+    /** Délai écoulé : coupe le Wi-Fi, sauf pendant un transfert ou une mise à jour (nouvel essai plus tard). */
+    private fun autoSwitchWifiOff() {
+        if (!settings.wifiAutoOff || !wifiState.value.enabled) return
+        if (transferServer.isRunning || updateState.value.isBusy) {
+            scheduleWifiAutoOff()
+            return
+        }
+        wifiNetworks.setEnabled(false)
+    }
 
     /** Réglages : allumer ou éteindre le Wi-Fi (l'éteindre arrête le transfert). */
     private fun toggleWifi() {
