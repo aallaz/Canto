@@ -211,7 +211,7 @@
 - [ ] bug : impossible de se déconnecter du Wi-Fi
 - [ ] sortie du mode kiosque (Quitter vers Android, Associer (Android)…) : difficile de revenir à Canto, on reste
       bloqué dans les réglages d'Android et il faut redémarrer ; prévoir un retour fiable vers Canto
-- [x] réglages : tout sur une seule page, en liste avec cases à cocher ; options parent estompées avec cadenas
+- [x] réglages : tout sur une seule page, en liste avec cases à cocher ; options parent cachées tant que le code n'est pas saisi (bouton « CODE PARENT »)
       (sans code : minuterie, musique, Wi-Fi marche/arrêt, Bluetooth et enceintes, mise à jour, éteindre) ; à valider sur l'appareil
 - [x] réglages (parent) : couper le Wi-Fi automatiquement après 10 min sans transfert (activé par défaut)
 
