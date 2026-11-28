@@ -167,7 +167,7 @@
         <button id="pickFiles" class="secondary">Choisir des fichiers…</button>
       </div>
       <input id="dirInput" type="file" webkitdirectory multiple hidden>
-      <input id="fileInput" type="file" multiple hidden accept="audio/*,image/*,.nfo">
+      <input id="fileInput" type="file" multiple hidden accept="audio/*,.m4b,image/*,.nfo">
     </div>
 
     <div id="stories"></div>
@@ -194,7 +194,7 @@
 </div>
 
 <script>
-const AUDIO = ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac'];
+const AUDIO = ['mp3', 'm4a', 'm4b', 'wav', 'aac', 'ogg', 'flac'];
 const IMAGES = ['jpg', 'jpeg', 'png'];
 const NFO = ['nfo'];
 const COVER_NAME = /^(cover|folder)\.(jpe?g|png)$/i;

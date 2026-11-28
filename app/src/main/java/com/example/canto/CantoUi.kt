@@ -263,7 +263,10 @@ fun AppScreen(
     /** Appui sur le compteur du lecteur : affichage suivant. */
     onCycleInfo: () -> Unit,
     isScreenDark: Boolean,
-    onScreenWake: () -> Unit
+    onScreenWake: () -> Unit,
+    resumePrompt: ResumePromptUiState? = null,
+    /** true = reprendre, false = recommencer, null = fenêtre fermée. */
+    onResumeChoice: (Boolean?) -> Unit = {}
 ) {
     // 0 = menu principal, 1 = rubrique, 2 = lecteur : sert à choisir le sens de l'animation.
     val depth = when {
@@ -313,6 +316,10 @@ fun AppScreen(
 
     if (settings != null) {
         SettingsOverlay(state = settings, actions = settingsActions)
+    }
+
+    if (resumePrompt != null) {
+        ResumePrompt(resumePrompt, onResumeChoice)
     }
 
     // Écran noir par-dessus tout ; un toucher n'importe où le rallume.
@@ -795,6 +802,58 @@ private fun duotone(dark: Color, light: Color): ColorFilter {
                 floatArrayOf(0f, 0f, 0f, 1f, 0f)
         )
     )
+}
+
+/** Histoire commencée : titre et place mémorisée ("Piste 3 · 12:34"). */
+data class ResumePromptUiState(val title: String, val detail: String)
+
+/** Fenêtre « Reprendre / Recommencer » ; toucher à côté la ferme sans rien lancer. */
+@Composable
+private fun ResumePrompt(state: ResumePromptUiState, onChoice: (Boolean?) -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.75f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { onChoice(null) }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        BrutalFrame(
+            color = CantoColors.Surface,
+            modifier = Modifier
+                .padding(12.dp)
+                .widthIn(max = 520.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            state.title,
+                            color = CantoColors.Text,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(state.detail, color = CantoColors.Amber, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    CloseButton { onChoice(null) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    BrutalButton("▶ REPRENDRE", CantoColors.Teal, { onChoice(true) }, Modifier.weight(1f))
+                    BrutalButton("⟲ RECOMMENCER", CantoColors.Secondary, { onChoice(false) }, Modifier.weight(1f), CantoColors.Text)
+                }
+            }
+        }
+    }
 }
 
 private enum class PinStage { Create, Confirm, Enter }

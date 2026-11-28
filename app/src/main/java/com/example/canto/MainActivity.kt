@@ -63,6 +63,9 @@ class MainActivity : ComponentActivity() {
     private val messageState: MutableState<String> = mutableStateOf("Recherche des histoires…")
     /** Histoire ou album chargé dans le lecteur (la lecture continue quand on quitte l'écran du lecteur). */
     private val selectedStoryState: MutableState<StoryFolder?> = mutableStateOf(null)
+    /** Fenêtre « Reprendre / Recommencer » affichée pour [pendingResumeStory]. */
+    private val resumePromptState: MutableState<ResumePromptUiState?> = mutableStateOf(null)
+    private var pendingResumeStory: StoryFolder? = null
     /** Écran du lecteur affiché. */
     private val playerOpenState: MutableState<Boolean> = mutableStateOf(false)
     /** Dernière piste terminée : toucher la tuile relance l'histoire depuis le début. */
@@ -575,7 +578,9 @@ class MainActivity : ComponentActivity() {
                     onSeek = ::seekBy,
                     onCycleInfo = ::cyclePlayerInfo,
                     isScreenDark = screenDarkState.value,
-                    onScreenWake = { wakeUp() }
+                    onScreenWake = { wakeUp() },
+                    resumePrompt = resumePromptState.value,
+                    onResumeChoice = ::onResumeChoice
                 )
             }
         }
@@ -847,25 +852,76 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Tuile touchée : l'histoire déjà chargée reprend où elle en était, une autre démarre au début. */
+    /**
+     * Tuile touchée : l'histoire déjà chargée reprend où elle en était. Une autre histoire commencée
+     * fait apparaître « Reprendre / Recommencer » ; sinon (ou pour la musique) elle démarre au début.
+     */
     private fun selectStory(story: StoryFolder) {
+        if (selectedStoryState.value?.path == story.path && audioFilesState.value.isNotEmpty() && !storyFinished) {
+            playerOpenState.value = true
+            return
+        }
+        val progress = if (isMusic(story)) null else settings.storyProgress(story.path)
+        if (progress != null && (progress.trackIndex > 0 || progress.positionMs >= RESUME_MIN_POSITION_MS)) {
+            pendingResumeStory = story
+            resumePromptState.value = ResumePromptUiState(
+                title = story.title ?: story.name,
+                detail = "Piste ${progress.trackIndex + 1} · ${formatClock(progress.positionMs)}"
+            )
+            return
+        }
+        startStory(story, null)
+    }
+
+    /** Choix dans la fenêtre « Reprendre / Recommencer » ; null = fenêtre fermée sans choisir. */
+    private fun onResumeChoice(resume: Boolean?) {
+        val story = pendingResumeStory
+        pendingResumeStory = null
+        resumePromptState.value = null
+        if (story == null || resume == null) return
+        if (resume) {
+            startStory(story, settings.storyProgress(story.path))
+        } else {
+            settings.clearStoryProgress(story.path)
+            startStory(story, null)
+        }
+    }
+
+    /** Charge l'histoire et lance la lecture, au début ou à la place mémorisée [progress]. */
+    private fun startStory(story: StoryFolder, progress: AppSettings.StoryProgress?) {
+        // L'histoire quittée garde sa place.
+        savePlayback()
         playerOpenState.value = true
-        if (selectedStoryState.value?.path == story.path && audioFilesState.value.isNotEmpty() && !storyFinished) return
         selectedStoryState.value = story
         val audioFiles = listAudioFiles(File(story.path))
 
         audioFilesState.value = audioFiles
         val order = audioFiles.indices.toList().let { if (isMusic(story) && musicShuffleState.value) it.shuffled() else it }
         playOrderState.value = order
-        orderPositionState.value = 0
-        currentIndexState.value = order.firstOrNull() ?: 0
+        val startIndex = progress?.trackIndex?.takeIf { it in audioFiles.indices }
+        orderPositionState.value = startIndex?.let { order.indexOf(it).coerceAtLeast(0) } ?: 0
+        currentIndexState.value = order.getOrNull(orderPositionState.value) ?: 0
         loadTrackDurations(story, audioFiles)
-        if (audioFiles.isNotEmpty()) {
-            playTrack(audioFiles[currentIndexState.value])
-        } else {
-            currentAudioNameState.value = "Aucun fichier audio"
-            setPlaying(false)
+        when {
+            audioFiles.isEmpty() -> {
+                currentAudioNameState.value = "Aucun fichier audio"
+                setPlaying(false)
+            }
+            startIndex != null -> {
+                loadTrackPaused(audioFiles[currentIndexState.value], progress?.positionMs ?: 0L)
+                togglePlayPause()
+            }
+            else -> playTrack(audioFiles[currentIndexState.value])
         }
+    }
+
+    /** 754 000 ms -> "12:34", ou "1:02:03" au-delà d'une heure. */
+    private fun formatClock(ms: Long): String {
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
     /** Durées lues dans les fichiers en arrière-plan (sans les décoder), pour le temps total de l'album. */
@@ -1016,6 +1072,7 @@ class MainActivity : ComponentActivity() {
             storyFinished = true
             setPlaying(false)
             settings.clearSavedPlayback()
+            selectedStoryState.value?.let { settings.clearStoryProgress(it.path) }
             val index = currentIndexState.value
             files.getOrNull(index)?.let { currentAudioNameState.value = trackName(it, index) }
             return
@@ -1201,9 +1258,14 @@ class MainActivity : ComponentActivity() {
     private fun savePlayback() {
         val story = selectedStoryState.value ?: return
         if (storyFinished || audioFilesState.value.isEmpty()) return
+        val positionMs = currentPositionMs()
         settings.savePlayback(
-            AppSettings.SavedPlayback(story.path, playOrderState.value, orderPositionState.value, currentPositionMs())
+            AppSettings.SavedPlayback(story.path, playOrderState.value, orderPositionState.value, positionMs)
         )
+        // Chaque histoire (pas la musique) garde sa place, pour « Reprendre » plus tard.
+        if (!isMusic(story)) {
+            settings.saveStoryProgress(story.path, AppSettings.StoryProgress(currentIndexState.value, positionMs))
+        }
     }
 
     /** Sauvegarde toutes les 10 s pendant la lecture (une coupure de batterie ne perd presque rien). */
@@ -1812,6 +1874,8 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val RESCAN_DELAY_MS = 1500L
         const val SAVE_PLAYBACK_INTERVAL_MS = 10_000L
+        /** En dessous (sur la première piste), l'histoire recommence sans poser la question. */
+        const val RESUME_MIN_POSITION_MS = 15_000L
         const val SLEEP_TICK_MS = 5_000L
         /** Fondu de fin de minuterie : 50 × 200 ms = 10 s. */
         const val SLEEP_FADE_STEPS = 50
@@ -1839,7 +1903,7 @@ private data class NfoMetadata(
     val trackTitles: List<String> = emptyList()
 )
 
-private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "wav", "aac", "ogg", "flac")
+private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "m4b", "wav", "aac", "ogg", "flac")
 private val COVER_NAMES = setOf("cover", "folder")
 private val COVER_EXTENSIONS = setOf("jpg", "jpeg", "png")
 private val COVER_HINTS = listOf("cover", "folder", "front", "album")

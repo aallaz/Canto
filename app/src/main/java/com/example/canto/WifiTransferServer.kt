@@ -455,6 +455,6 @@ class WifiTransferServer(
         private const val MAX_HEADER_SIZE = 16 * 1024
         private const val THUMBNAIL_SIZE = 320
         private const val MAX_COVER_BYTES = 15 * 1024 * 1024
-        private val ALLOWED_EXTENSIONS = setOf("mp3", "m4a", "wav", "aac", "ogg", "flac", "jpg", "jpeg", "png", "nfo")
+        private val ALLOWED_EXTENSIONS = setOf("mp3", "m4a", "m4b", "wav", "aac", "ogg", "flac", "jpg", "jpeg", "png", "nfo")
     }
 }

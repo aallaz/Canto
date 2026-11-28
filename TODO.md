@@ -220,3 +220,5 @@
 - [ ] interface web : bouton pour déplacer un dossier de Histoires vers Musique (et inversement)
 - [ ] histoires au format Lunii compatibles
 - [ ] refaire le logo
+- [x] fichiers .m4b (livres audio) acceptés : boîte, page web et transfert (lus comme une seule piste, sans chapitres)
+- [x] histoires : chaque histoire garde sa place ; toucher une histoire commencée propose « Reprendre » ou « Recommencer » ; à valider sur l'appareil

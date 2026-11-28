@@ -8,6 +8,7 @@ import java.security.MessageDigest
  */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("canto", Context.MODE_PRIVATE)
+    private val progressPrefs = context.getSharedPreferences("canto_progress", Context.MODE_PRIVATE)
 
     val hasPin: Boolean
         get() = prefs.getString(KEY_PIN_HASH, null) != null
@@ -123,6 +124,24 @@ class AppSettings(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_MUSIC_REPEAT, value).apply()
         }
+
+    /** Où en est chaque histoire (piste et position), clé = chemin du dossier ; fichier séparé. */
+    data class StoryProgress(val trackIndex: Int, val positionMs: Long)
+
+    fun storyProgress(path: String): StoryProgress? {
+        val parts = progressPrefs.getString(path, null)?.split(':') ?: return null
+        val index = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val position = parts.getOrNull(1)?.toLongOrNull() ?: return null
+        return StoryProgress(index, position)
+    }
+
+    fun saveStoryProgress(path: String, progress: StoryProgress) {
+        progressPrefs.edit().putString(path, "${progress.trackIndex}:${progress.positionMs}").apply()
+    }
+
+    fun clearStoryProgress(path: String) {
+        progressPrefs.edit().remove(path).apply()
+    }
 
     /** Histoire en cours au moment de la dernière sauvegarde, pour reprendre après un redémarrage. */
     data class SavedPlayback(val path: String, val order: List<Int>, val orderPosition: Int, val positionMs: Long)
