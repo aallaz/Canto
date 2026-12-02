@@ -111,6 +111,16 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_WIFI_AUTO_OFF, value).apply()
         }
 
+    /**
+     * Bluetooth coupé automatiquement après [BLUETOOTH_AUTO_OFF_MINUTES] min sans appareil connecté
+     * ou sans lecture.
+     */
+    var bluetoothAutoOff: Boolean
+        get() = prefs.getBoolean(KEY_BLUETOOTH_AUTO_OFF, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_BLUETOOTH_AUTO_OFF, value).apply()
+        }
+
     /** Musique : pistes de l'album dans un ordre mélangé. */
     var musicShuffle: Boolean
         get() = prefs.getBoolean(KEY_MUSIC_SHUFFLE, false)
@@ -203,6 +213,8 @@ class AppSettings(context: Context) {
         private const val KEY_SLEEP_POWER_OFF = "sleep_power_off"
         private const val KEY_WIFI_AUTO_OFF = "wifi_auto_off"
         const val WIFI_AUTO_OFF_MINUTES = 10
+        private const val KEY_BLUETOOTH_AUTO_OFF = "bluetooth_auto_off"
+        const val BLUETOOTH_AUTO_OFF_MINUTES = 10
         private const val KEY_MUSIC_SHUFFLE = "music_shuffle"
         private const val KEY_MUSIC_REPEAT = "music_repeat"
         private const val KEY_RESUME_PATH = "resume_path"

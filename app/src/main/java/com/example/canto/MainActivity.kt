@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
     private val sleepWaitTrackEndState: MutableState<Boolean> = mutableStateOf(true)
     private val sleepPowerOffState: MutableState<Boolean> = mutableStateOf(false)
     private val wifiAutoOffState: MutableState<Boolean> = mutableStateOf(true)
+    private val bluetoothAutoOffState: MutableState<Boolean> = mutableStateOf(true)
     /** Minutes restantes (0 = attente de la fin de la piste), null si la minuterie ne tourne pas. */
     private val sleepMinutesLeftState: MutableState<Int?> = mutableStateOf(null)
     private var sleepEndAt = 0L
@@ -407,6 +408,11 @@ class MainActivity : ComponentActivity() {
             wifiAutoOffState.value = settings.wifiAutoOff
             scheduleWifiAutoOff()
         }
+        override fun onToggleBluetoothAutoOff() {
+            settings.bluetoothAutoOff = !bluetoothAutoOffState.value
+            bluetoothAutoOffState.value = settings.bluetoothAutoOff
+            resetBluetoothAutoOff()
+        }
         override fun onToggleShuffle() {
             settings.musicShuffle = !musicShuffleState.value
             musicShuffleState.value = settings.musicShuffle
@@ -434,9 +440,10 @@ class MainActivity : ComponentActivity() {
         sleepWaitTrackEndState.value = settings.sleepWaitTrackEnd
         sleepPowerOffState.value = settings.sleepPowerOff
         wifiAutoOffState.value = settings.wifiAutoOff
+        bluetoothAutoOffState.value = settings.bluetoothAutoOff
         applyPalette()
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        speakers = BluetoothSpeakers(this) { state -> runOnUiThread { bluetoothState.value = state } }
+        speakers = BluetoothSpeakers(this) { state -> runOnUiThread { onBluetoothStateChanged(state) } }
         // Canto a pu s'arrêter pendant une veille profonde : radios rallumées au démarrage.
         deepSleepRadios = DeepSleepRadios(this).apply { restore() }
         updater = AppUpdater(this)
@@ -566,6 +573,7 @@ class MainActivity : ComponentActivity() {
                             sleepWaitTrackEnd = sleepWaitTrackEndState.value,
                             sleepPowerOff = sleepPowerOffState.value,
                             wifiAutoOff = wifiAutoOffState.value,
+                            bluetoothAutoOff = bluetoothAutoOffState.value,
                             musicShuffle = musicShuffleState.value,
                             musicRepeat = musicRepeatState.value
                         )
@@ -646,6 +654,7 @@ class MainActivity : ComponentActivity() {
         if (playbackCpuLock.isHeld) playbackCpuLock.release()
         mainHandler.removeCallbacks(idleRunnable)
         mainHandler.removeCallbacks(wifiAutoOffRunnable)
+        mainHandler.removeCallbacks(bluetoothAutoOffRunnable)
         mainHandler.removeCallbacks(endVolumePreview)
         mainHandler.removeCallbacks(updateCheckRunnable)
         mainHandler.removeCallbacks(savePlaybackRunnable)
@@ -1619,6 +1628,49 @@ class MainActivity : ComponentActivity() {
 
     // --- Bluetooth ---
 
+    /** Derniers instants (horloge sans pause en veille) où un appareil était connecté et où Canto lisait. */
+    private var bluetoothLastConnectedAt = 0L
+    private var bluetoothLastPlayingAt = 0L
+    private val bluetoothAutoOffRunnable = Runnable { checkBluetoothAutoOff() }
+
+    private fun onBluetoothStateChanged(state: BluetoothUiState) {
+        val justEnabled = state.isEnabled && !bluetoothState.value.isEnabled
+        bluetoothState.value = state
+        if (justEnabled) resetBluetoothAutoOff()
+        if (state.speakers.any { it.isConnected }) bluetoothLastConnectedAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Repart de zéro (allumage du Bluetooth, réglage changé) et lance la vérification chaque minute. */
+    private fun resetBluetoothAutoOff() {
+        val now = SystemClock.elapsedRealtime()
+        bluetoothLastConnectedAt = now
+        bluetoothLastPlayingAt = now
+        mainHandler.removeCallbacks(bluetoothAutoOffRunnable)
+        if (settings.bluetoothAutoOff && bluetoothState.value.isEnabled) {
+            mainHandler.postDelayed(bluetoothAutoOffRunnable, BLUETOOTH_AUTO_OFF_CHECK_MS)
+        }
+    }
+
+    /**
+     * Coupe le Bluetooth après 10 min sans aucun appareil connecté, ou après 10 min sans lecture.
+     * Jamais pendant la pause du kiosque (association en cours dans les réglages d'Android).
+     */
+    private fun checkBluetoothAutoOff() {
+        if (!settings.bluetoothAutoOff || !bluetoothState.value.isEnabled) return
+        val now = SystemClock.elapsedRealtime()
+        if (bluetoothState.value.speakers.any { it.isConnected }) bluetoothLastConnectedAt = now
+        if (isPlayingState.value) bluetoothLastPlayingAt = now
+        if (now < kioskPausedUntil) {
+            bluetoothLastConnectedAt = now
+            bluetoothLastPlayingAt = now
+        }
+        val limit = AppSettings.BLUETOOTH_AUTO_OFF_MINUTES * 60_000L
+        if (now - bluetoothLastConnectedAt >= limit || now - bluetoothLastPlayingAt >= limit) {
+            if (speakers.disable()) return
+        }
+        mainHandler.postDelayed(bluetoothAutoOffRunnable, BLUETOOTH_AUTO_OFF_CHECK_MS)
+    }
+
     /** Lister et connecter les enceintes appairées (aucune demande avant Android 12). */
     private fun bluetoothConnectPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
@@ -1814,9 +1866,10 @@ class MainActivity : ComponentActivity() {
         images.firstOrNull { it.nameWithoutExtension.lowercase() in COVER_NAMES }
             ?.let { return it.absolutePath }
 
+        // Affiche du .nfo : nom comparé sans tenir compte des majuscules (poster.png pour poster.PNG).
         posterPath
             ?.let(::File)
-            ?.takeIf { it.exists() && it.isFile }
+            ?.let { poster -> if (poster.isFile) poster else images.firstOrNull { it.name.equals(poster.name, ignoreCase = true) } }
             ?.let { return it.absolutePath }
 
         return (images.firstOrNull { image -> COVER_HINTS.any { it in image.name.lowercase() } } ?: images.firstOrNull())
@@ -1891,6 +1944,7 @@ class MainActivity : ComponentActivity() {
         /** Veille 1 min après la fin de la lecture (sans toucher entre-temps). */
         const val DEEP_SLEEP_DELAY_MS = 60_000L
         const val WIFI_START_SCAN_DELAY_MS = 3000L
+        const val BLUETOOTH_AUTO_OFF_CHECK_MS = 60_000L
         const val KIOSK_PAUSE_MS = 5 * 60 * 1000L
         /** Fondu d'entrée de chaque piste : 6 × 25 ms. */
         /** Piste lancée à la main : 100 ms de montée ; piste interrompue : 80 ms de fondu. */

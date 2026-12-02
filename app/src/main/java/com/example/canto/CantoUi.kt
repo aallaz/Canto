@@ -151,6 +151,7 @@ data class SettingsUiState(
     val sleepWaitTrackEnd: Boolean = true,
     val sleepPowerOff: Boolean = false,
     val wifiAutoOff: Boolean = true,
+    val bluetoothAutoOff: Boolean = true,
     val musicShuffle: Boolean = false,
     val musicRepeat: Boolean = false
 )
@@ -193,6 +194,7 @@ interface SettingsActions {
     fun onToggleSleepWaitTrackEnd()
     fun onToggleSleepPowerOff()
     fun onToggleWifiAutoOff()
+    fun onToggleBluetoothAutoOff()
     fun onToggleShuffle()
     fun onToggleRepeat()
 }
@@ -1076,7 +1078,7 @@ private fun SettingsContent(
         if (unlocked) WifiSettings(state, actions)
 
         SectionTitle("ENCEINTE")
-        BluetoothSection(state.bluetooth, actions)
+        BluetoothSection(state.bluetooth, state.bluetoothAutoOff, actions)
         if (unlocked && state.bluetooth.isAvailable && state.bluetooth.isEnabled) BluetoothPairing(actions)
 
         SectionTitle("MISE À JOUR")
@@ -1451,7 +1453,10 @@ private fun SettingSlider(
 }
 
 @Composable
-private fun BluetoothSection(state: BluetoothUiState, actions: SettingsActions) {
+private fun BluetoothSection(state: BluetoothUiState, autoOff: Boolean, actions: SettingsActions) {
+    if (state.isAvailable) {
+        CheckRow("Couper le Bluetooth après ${AppSettings.BLUETOOTH_AUTO_OFF_MINUTES} min sans enceinte ni lecture", autoOff, actions::onToggleBluetoothAutoOff)
+    }
     when {
         !state.isAvailable -> SettingsText("Bluetooth non disponible sur cet appareil.")
         !state.isEnabled -> {

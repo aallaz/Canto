@@ -223,3 +223,6 @@
 - [x] fichiers .m4b (livres audio) acceptés : boîte, page web et transfert (lus comme une seule piste, sans chapitres)
 - [x] histoires : chaque histoire garde sa place ; toucher une histoire commencée propose « Reprendre » ou « Recommencer » ; à valider sur l'appareil
 - [x] page web : clic sur l'image de la fiche (à droite) pour ajouter ou changer la pochette (fichier ou lien) ; l'ancienne pochette est remplacée, la boîte et le navigateur affichent la nouvelle ; à valider
+- [x] extensions d'image en majuscules (cover.PNG) : sélecteurs de la page web, nom enregistré en minuscules, affiche du .nfo ; à valider
+- [x] Bluetooth coupé automatiquement après 10 min sans appareil connecté ou 10 min sans lecture (case cochée par défaut) ; à valider
+- [ ] tester sur la boîte : réglages (options parent cachées), coupure Wi-Fi 10 min, coupure Bluetooth 10 min, Reprendre / Recommencer, pochette depuis la page web, .m4b

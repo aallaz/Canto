@@ -172,7 +172,7 @@
         <button id="pickFiles" class="secondary">Choisir des fichiers…</button>
       </div>
       <input id="dirInput" type="file" webkitdirectory multiple hidden>
-      <input id="fileInput" type="file" multiple hidden accept="audio/*,.m4b,image/*,.nfo">
+      <input id="fileInput" type="file" multiple hidden accept="audio/*,.m4b,.M4B,image/*,.jpg,.JPG,.jpeg,.JPEG,.png,.PNG,.nfo,.NFO">
     </div>
 
     <div id="stories"></div>
@@ -418,7 +418,7 @@ function renderLibrary() {
 
 /** Sous l'image de la fiche : nouvelle pochette depuis l'ordinateur ou depuis un lien. */
 function coverEditor(story) {
-  const input = el('input', { type: 'file', accept: '.jpg,.jpeg,.png,image/jpeg,image/png', hidden: true });
+  const input = el('input', { type: 'file', accept: '.jpg,.jpeg,.png,.JPG,.JPEG,.PNG,image/jpeg,image/png', hidden: true });
   const pick = el('button', { textContent: 'Charger une image…' });
   const link = el('input', { type: 'text', placeholder: 'ou coller le lien d’une image (https://…)' });
   const use = el('button', { className: 'secondary', textContent: 'Utiliser le lien' });
@@ -603,7 +603,8 @@ function analyze(story) {
     cover = { name: 'cover.' + ext(story.customCover.name).replace('jpeg', 'jpg'), file: story.customCover };
     checks.push(['ok', `Image choisie : ${story.customCover.name}`]);
   } else if (named) {
-    cover = named;
+    // Nom en minuscules sur la boîte : cover.PNG devient cover.png.
+    cover = { ...named, name: named.name.toLowerCase().replace('.jpeg', '.jpg') };
     checks.push(['ok', `Image : ${named.name}`]);
   } else if (images.length) {
     const pick = images.find(f => COVER_HINT.test(f.name)) || [...images].sort((a, b) => b.file.size - a.file.size)[0];
@@ -671,7 +672,7 @@ function coverPicker(story, result) {
     return el('div', { className: 'row cover-pick' }, el('span', { className: 'info', textContent: story.coverUrl }), remove);
   }
   if (result.cover) return '';
-  const input = el('input', { type: 'file', accept: '.jpg,.jpeg,.png,image/jpeg,image/png', hidden: true });
+  const input = el('input', { type: 'file', accept: '.jpg,.jpeg,.png,.JPG,.JPEG,.PNG,image/jpeg,image/png', hidden: true });
   input.onchange = () => { if (input.files[0]) { story.customCover = input.files[0]; renderStories(); } };
   const pick = el('button', { textContent: 'Charger une image…' });
   pick.onclick = () => input.click();

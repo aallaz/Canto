@@ -11,16 +11,18 @@ L'application sert également de launcher pour verrouiller l'appareil et empêch
 - Écran noir pendant la lecture : automatiquement après un délai sans toucher (2 min par défaut, de 10 s à 10 min dans les réglages), assombrit l'écran en fondu et met le rétroéclairage au minimum ; la lecture continue et un toucher n'importe où rallume l'écran.
 - Interface enfant avec une grille de grandes tuiles encadrées, thème sombre pour économiser l'écran.
 - Lecteur simplifié avec pochette, piste en cours et boutons précédent / suivant (couleur de la tuile Musique), lecture / pause, maison (retour au menu principal). Appui long sur précédent / suivant : recul / avance rapide dans la piste. Toucher le compteur en bas à droite fait défiler : numéro de piste (3 / 12), temps écoulé de la piste, temps écoulé de tout l'album, temps restant jusqu'à la fin ; le choix est mémorisé. Après un redémarrage du téléphone, la dernière histoire est rechargée en pause, à la même piste et à la même seconde (position mémorisée toutes les 10 s). Musique seulement : lecture aléatoire et répétition de l'album, réglables dans Réglages > Lecture et minuterie. Les pistes s'enchaînent sans blanc (la suivante est préparée pendant la lecture). Revenir aux tuiles n'arrête pas la lecture : la tuile en cours est encadrée en jaune, la toucher rouvre le lecteur là où il en était (une histoire terminée repart du début).
+- Chaque histoire garde sa place (piste et seconde, mémorisées toutes les 10 s, à la pause et en changeant d'histoire). Toucher une histoire commencée ouvre une fenêtre « Reprendre / Recommencer » avec la piste et le temps. Pas de fenêtre pour la musique, pour l'histoire déjà chargée, ni avant 15 s d'écoute de la première piste ; une histoire écoutée jusqu'au bout oublie sa place.
 - Mode kiosque : lancement en tant que page d'accueil système, bouton retour désactivé.
-- Lecture hors ligne à partir de fichiers audio locaux (mp3, m4a, wav, aac, ogg, flac).
-- Réglages parent (glissement de gauche à droite sur le menu principal), protégés par un code à 4 chiffres choisi à la première ouverture. La page
-  d'accueil des réglages indique la batterie, la place occupée sur le stockage des histoires (carte SD si utilisée) et la version, et présente un bouton par sous-menu (avec « Retour »), puis « Éteindre » et « Quitter vers Android » :
+- Lecture hors ligne à partir de fichiers audio locaux (mp3, m4a, m4b, wav, aac, ogg, flac ; extensions en majuscules acceptées). Un livre audio .m4b est lu comme une seule piste, sans ses chapitres.
+- Réglages (glissement de gauche à droite sur le menu principal) : une seule page en liste, options oui/non en cases à cocher. En haut, sur une ligne : batterie, place occupée sur le stockage des histoires (carte SD si utilisée) et version.
+  - Sans code : lecture et minuterie (durée, lancer la minuterie, finir la piste, éteindre à la fin), musique (aléatoire, répéter l'album), Wi-Fi marche / arrêt, Bluetooth et enceintes (recherche, appairage, connexion), mise à jour, Éteindre.
+  - Options parent, cachées tant que le code à 4 chiffres n'est pas saisi (icône cadenas en haut ; le code est créé au premier usage et reste valable jusqu'à la fermeture des réglages ; si le code est désactivé, tout est visible) :
   - son et écran : volume maximal (la barre de volume et les boutons du téléphone ne le dépassent pas ; pendant le réglage, le son passe à ce maximum pour l'entendre, puis revient 2 s après à sa position dans la barre du haut), luminosité (plafonnée à 60 %), délai de l'écran noir, normalisation du volume (Android 9+ : un compresseur ramène au même niveau les enregistrements trop forts ou trop doux, en direct, sans modifier les fichiers) ;
-  - Wi-Fi et transfert : activer ou couper le Wi-Fi, rechercher les réseaux et s'y connecter (mot de passe saisi dans Canto), transfert Wi-Fi ;
-  - enceinte Bluetooth (recherche, appairage, connexion) ;
-  - mise à jour de l'application ;
+  - Wi-Fi : coupure automatique après 10 min, rechercher les réseaux et s'y connecter (mot de passe saisi dans Canto), transfert Wi-Fi ;
+  - enceinte : « Associer (Android) » ;
   - dossiers Histoires et Musique détectés, accès aux fichiers et nouvelle recherche ;
-  - code et kiosque : code parent (activable ou non), changement du code, mode kiosque.
+  - code et kiosque : code parent (activable ou non), changement du code, pause du kiosque, retirer le kiosque ;
+  - « Quitter vers Android ».
 
 ## Carte SD et stockage interne
 Canto cherche les dossiers `Histoires` et `Musique` à la racine de chaque carte SD montée, puis dans le stockage interne, et affiche le contenu de tous les dossiers trouvés (carte SD en premier). Un sous-dossier de `Musique` est un album, comme un sous-dossier de `Histoires` est une histoire. L'insertion ou le retrait d'une carte relance la recherche automatiquement.
@@ -29,7 +31,8 @@ Sur Android 11 et plus, il faut accorder « Accès à tous les fichiers » (bout
 
 ## Wi-Fi
 Réglages → *Wi-Fi et transfert* : bouton pour activer ou couper le Wi-Fi (la boîte fonctionne sans, il ne sert qu'aux transferts et aux mises à jour), « Rechercher » liste les réseaux, « Connecter » s'y connecte ; pour un réseau protégé, le mot de passe se tape dans Canto. L'icône Wi-Fi de la barre du haut n'apparaît que lorsque le Wi-Fi est allumé (estompée hors connexion).
-- Changer le Wi-Fi et ajouter un réseau demandent que Canto soit propriétaire de l'appareil (mode kiosque).
+- Changer le Wi-Fi et ajouter un réseau demandent que Canto soit propriétaire de l'appareil (mode kiosque). Sinon Android refuse (« seul Canto propriétaire de l'appareil peut changer le Wi-Fi ») : voir Dépannage.
+- « Couper le Wi-Fi après 10 min » (option parent, cochée par défaut) : le Wi-Fi s'éteint 10 min après avoir été allumé ou après la fin d'un transfert ; jamais pendant un transfert ou le téléchargement d'une mise à jour. Wi-Fi coupé, les mises à jour automatiques ne sont pas reçues.
 - Pour lister les réseaux, Android exige l'autorisation « Position » et la localisation activée : en mode propriétaire, Canto se les accorde lui-même. Canto n'utilise pas la position.
 - Réseaux WPA2 / WPA3 personnels et réseaux ouverts ; pas de réseaux d'entreprise (EAP) ni WEP.
 
@@ -38,7 +41,7 @@ Réglages → *Wi-Fi et transfert* : bouton pour activer ou couper le Wi-Fi (la 
 ## Interface web (bibliothèque et transfert)
 1. Réglages → Wi-Fi et transfert → « Démarrer le transfert ».
 2. Sur un ordinateur ou un téléphone connecté au même Wi-Fi, ouvrir l'adresse affichée (ex. `http://192.168.1.20:8080`).
-3. Pas de code à saisir : la page n'est accessible que sur le même Wi-Fi, pendant un transfert démarré depuis la boîte. Les onglets **Musique** et **Histoires** montrent les albums et les histoires de la boîte en tuiles (pochette, titre, pistes), avec le total (nombre, pistes, taille) et la place libre sur la boîte ; l'écoute n'est pas possible depuis le navigateur. Cinq tuiles par ligne, et à droite une fiche toujours affichée (« Sélectionner un album » tant que rien n'est choisi) : un clic sur une tuile y montre sa pochette et ses pistes, pour **télécharger** l'album (fichier .zip) ou **le supprimer** de la boîte.
+3. Pas de code à saisir : la page n'est accessible que sur le même Wi-Fi, pendant un transfert démarré depuis la boîte. Les onglets **Musique** et **Histoires** montrent les albums et les histoires de la boîte en tuiles (pochette, titre, pistes), avec le total (nombre, pistes, taille) et la place libre sur la boîte ; l'écoute n'est pas possible depuis le navigateur. Cinq tuiles par ligne, et à droite une fiche toujours affichée (« Sélectionner un album » tant que rien n'est choisi) : un clic sur une tuile y montre sa pochette et ses pistes, pour **télécharger** l'album (fichier .zip) ou **le supprimer** de la boîte. Un clic sur l'image de la fiche permet d'**ajouter ou changer la pochette** : « Charger une image… » (jpg ou png) ou un lien web que la boîte télécharge. La nouvelle pochette remplace les anciennes `cover.*` / `folder.*` du dossier.
 4. Onglet **Ajouter à Musique** / **Ajouter à Histoires** : il ajoute à la rubrique ouverte (« Ajouter une histoire » ou « Ajouter un album » ; « Changer pour Musique / Histoires » pour l'autre rubrique). Glisser un dossier (ou plusieurs, ou tout le dossier `Histoires` ou `Musique`) ou utiliser « Choisir un dossier… » / « Choisir des fichiers… ».
 5. La page vérifie chaque histoire avant l'envoi :
    - fichiers audio présents (sinon l'histoire est décochée) et ordre de lecture ;
@@ -86,6 +89,7 @@ Canto doit aussi être autorisé à installer des applications (proposé au prem
 « Associer (Android) » met aussi le **kiosque en pause pendant 5 minutes** : la barre d'Android et les notifications restent accessibles, même de retour dans Canto. Si la demande d'association arrive en notification (« Demande d'association »), glisser depuis le haut de l'écran pour l'ouvrir. Le bouton « Pause du kiosque (5 min) » (réglages → enceinte, ou code et kiosque) fait la même chose sans ouvrir Android ; « Reprendre » rétablit le kiosque tout de suite, sinon il revient seul au bout de 5 minutes.
 
 Réglages → *Enceinte* : bouton « Bluetooth : activé / désactivé » (le couper économise la batterie quand aucune enceinte ne sert ; Canto ne le rallume jamais seul, sauf au réveil de la veille s'il était allumé avant). Pour une enceinte : activer le Bluetooth, mettre l'enceinte en mode appairage, **Rechercher**, puis **Appairer**. Une enceinte déjà appairée se connecte avec **Connecter**. Avant Android 12, Android exige l'autorisation « Position » pour rechercher des appareils Bluetooth : elle n'est demandée qu'au moment d'appuyer sur **Rechercher**, et Canto n'utilise pas la position. Les enceintes déjà appairées se connectent sans elle. Si la connexion échoue depuis Canto, **Réglages Android** ouvre l'écran Bluetooth du système.
+- « Couper le Bluetooth après 10 min sans enceinte ni lecture » (cochée par défaut) : le Bluetooth s'éteint s'il reste 10 min sans aucun appareil connecté, ou 10 min sans rien lire ; jamais pendant la pause du kiosque (association en cours).
 
 ## Mode kiosque (propriétaire de l'appareil)
 Sans réglage particulier, Canto s'épingle à l'écran (Android peut alors afficher « L'application est épinglée »). Pour un vrai mode kiosque, rendre Canto **propriétaire de l'appareil**, une seule fois, par ADB (câble ou Wi-Fi) :
@@ -162,6 +166,11 @@ Un faux positif se marque en ajoutant `secret-scan: ignore` sur la ligne concern
 - **Canto se ferme dès son lancement** (par exemple après une mise à jour en mode kiosque) : redémarrer le téléphone. Si le problème persiste, récupérer le rapport de plantage par ADB et le transmettre :
   ```
   adb logcat -d -b crash
+  ```
+- **Canto n'est plus propriétaire de l'appareil** (Réglages > Code et kiosque affiche « Simple », le Wi-Fi ne se change plus) : téléphone branché en ADB, sans compte configuré :
+  ```
+  adb shell dpm set-device-owner com.example.canto/.CantoAdminReceiver
+  adb shell dumpsys device_policy | grep -A3 "Device Owner"
   ```
 - **Installer une version à la main** (même en mode propriétaire, la signature étant identique) :
   ```

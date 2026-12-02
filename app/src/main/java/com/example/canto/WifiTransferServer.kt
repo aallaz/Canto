@@ -299,7 +299,7 @@ class WifiTransferServer(
     /** Supprime les cover.* et folder.* du dossier, sauf [keep]. */
     private fun removeOtherCovers(dir: File, keep: String?) {
         dir.listFiles()
-            ?.filter { it.isFile && it.name != keep && it.nameWithoutExtension.lowercase() in setOf("cover", "folder") }
+            ?.filter { it.isFile && !it.name.equals(keep, ignoreCase = true) && it.nameWithoutExtension.lowercase() in setOf("cover", "folder") }
             ?.forEach { it.delete() }
     }
 
