@@ -21,10 +21,14 @@ en boîte à histoires pour enfant, en mode kiosque. Fonctionnalités : README.m
 - Dernière version poussée : icône de charge visible, transfert web arrêté après 10 min sans requête,
   limite de volume sur toutes les sorties (Bluetooth compris) avec casque jack prioritaire, en-tête des
   réglages fixe, menu principal sans barre du haut (toucher le fond ramène au lecteur).
-- Batterie (mesure ADB du 2026-12-22) : Canto ne consomme presque rien ; la boîte n'a pas de SIM, la radio
-  mobile cherchait du réseau en permanence → mode avion activé pour la radio mobile seulement
-  (`settings put global airplane_mode_radios cell`). Batterie usée (1554 mAh pleine sur 3000).
-- Canto est propriétaire de l'appareil (vérifié par ADB le 2026-11-28, version 0.1.34 à ce moment-là).
+- Batterie (mesure ADB du 2026-12-22) : Canto ne consomme presque rien ; la boîte n'a pas de SIM et la radio
+  mobile cherche du réseau en permanence (~1 %/h au repos). Batterie usée (1554 mAh pleine sur 3000).
+- Mode avion essayé puis annulé : en mode avion, Android 11 refuse à Canto (même propriétaire) de changer le
+  Wi-Fi, et `airplane_mode_radios=cell` laisse le service Wi-Fi bloqué (`mAirplaneModeOn true` dans
+  `dumpsys wifi`) jusqu'au redémarrage. `cell_on=0` n'éteint pas la radio. Mode avion désactivé, réglages
+  d'origine remis.
+- Le statut de propriétaire a été perdu le 2026-12-22 (sans doute le bouton « RETIRER KIOSQUE ») et remis par
+  `adb shell dpm set-device-owner com.example.canto/.CantoAdminReceiver` (aucun compte sur la boîte).
 - À valider sur l'appareil : voir la dernière case du TODO.
 
 ## Prochaine étape

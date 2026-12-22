@@ -732,13 +732,26 @@ $('send').onclick = async () => {
   let sent = 0, skipped = 0;
 
   const plan = [];
-  for (const story of selected) {
-    const present = new Map((await (await api(withCategory(`/files?folder=${encodeURIComponent(story.name)}`, target))).text())
-      .split('\n').filter(Boolean).map(line => line.split('\t')).map(([n, s]) => [n, Number(s)]));
-    for (const item of story.uploads) {
-      if (present.get(item.name) === item.file.size) skipped++;
-      else plan.push({ folder: story.name, item });
+  try {
+    for (const story of selected) {
+      // Délai limité : une boîte endormie ou hors Wi-Fi ne répond jamais, la page ne doit pas rester figée.
+      const response = await api(withCategory(`/files?folder=${encodeURIComponent(story.name)}`, target),
+        { signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined });
+      const present = new Map((await response.text())
+        .split('\n').filter(Boolean).map(line => line.split('\t')).map(([n, s]) => [n, Number(s)]));
+      for (const item of story.uploads) {
+        if (present.get(item.name) === item.file.size) skipped++;
+        else plan.push({ folder: story.name, item });
+      }
     }
+  } catch (e) {
+    sending = false;
+    inFlight = [];
+    $('progress').hidden = true;
+    $('status').textContent = 'La boîte ne répond pas. Vérifie sur la boîte que le transfert est toujours démarré ' +
+      '(Réglages → Wi-Fi et transfert) et que le Wi-Fi est connecté, puis clique à nouveau sur Envoyer.';
+    renderStories();
+    return;
   }
 
   const total = plan.reduce((t, p) => t + p.item.file.size, 0) || 1;
@@ -755,8 +768,12 @@ $('send').onclick = async () => {
   for (const story of selected) {
     if (!story.coverUrl || story.uploads.some(u => /^cover\./i.test(u.name))) continue;
     $('status').textContent = `Image de ${story.name} : téléchargement par la boîte…`;
-    const response = await api(withCategory(`/api/cover-url?folder=${encodeURIComponent(story.name)}&url=${encodeURIComponent(story.coverUrl)}`, target), { method: 'POST' });
-    if (!response.ok) errors.push(`${story.name} / image : ${await response.text()}`);
+    try {
+      const response = await api(withCategory(`/api/cover-url?folder=${encodeURIComponent(story.name)}&url=${encodeURIComponent(story.coverUrl)}`, target), { method: 'POST' });
+      if (!response.ok) errors.push(`${story.name} / image : ${await response.text()}`);
+    } catch (e) {
+      errors.push(`${story.name} / image : connexion perdue`);
+    }
   }
 
   sending = false;

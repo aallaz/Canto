@@ -402,8 +402,24 @@ class WifiTransferServer(
             ?.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_")
             ?.trim()
             ?.trimStart('.')
-            ?.take(120)
-        return cleaned?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return shorten(cleaned).takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Android limite un nom de fichier à 255 octets (UTF-8 : « é » en compte 2, « ： » 3). Au-delà de
+     * [MAX_NAME_BYTES] (marge pour « .part »), le nom est raccourci en gardant l'extension : la couper
+     * faisait refuser le fichier (« Type de fichier refusé »).
+     */
+    private fun shorten(name: String): String {
+        if (name.toByteArray().size <= MAX_NAME_BYTES) return name
+        val ext = name.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 5 }?.let { ".$it" }.orEmpty()
+        var base = name.removeSuffix(ext)
+        while (base.isNotEmpty() && (base + ext).toByteArray().size > MAX_NAME_BYTES) {
+            base = base.dropLast(1)
+            if (base.lastOrNull()?.isHighSurrogate() == true) base = base.dropLast(1)
+        }
+        return base.trimEnd() + ext
     }
 
     /**
@@ -523,6 +539,8 @@ class WifiTransferServer(
     )
 
     companion object {
+        /** Longueur maximale d'un nom reçu, en octets UTF-8 (limite Android : 255, moins « .part »). */
+        const val MAX_NAME_BYTES = 240
         const val PORT = 8080
         private const val TEXT = "text/plain; charset=utf-8"
         private const val MAX_HEADER_SIZE = 16 * 1024

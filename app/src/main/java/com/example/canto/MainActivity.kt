@@ -19,6 +19,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -202,6 +203,32 @@ class MainActivity : ComponentActivity() {
         (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "canto:lecture-cpu")
             .apply { setReferenceCounted(false) }
+    }
+
+    /**
+     * Pendant un transfert : processeur et Wi-Fi gardés éveillés (sans économie d'énergie), même si
+     * l'écran s'éteint, sinon la boîte cesse de répondre à la page web.
+     */
+    private val transferCpuLock: PowerManager.WakeLock by lazy {
+        (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "canto:transfert")
+            .apply { setReferenceCounted(false) }
+    }
+    @Suppress("DEPRECATION")
+    private val transferWifiLock: WifiManager.WifiLock by lazy {
+        (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "canto:transfert")
+            .apply { setReferenceCounted(false) }
+    }
+
+    private fun holdTransferLocks(hold: Boolean) {
+        if (hold) {
+            transferCpuLock.acquire(TRANSFER_LOCK_MAX_MS)
+            runCatching { transferWifiLock.acquire() }
+        } else {
+            if (transferCpuLock.isHeld) transferCpuLock.release()
+            if (transferWifiLock.isHeld) runCatching { transferWifiLock.release() }
+        }
     }
 
     /** Garde le processeur éveillé pendant le délai avant la veille (sinon il ne s'écoule pas écran éteint). */
@@ -701,6 +728,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(deepSleepRunnable)
         if (sleepDelayWakeLock.isHeld) sleepDelayWakeLock.release()
         transferServer.stop()
+        holdTransferLocks(false)
         mainHandler.removeCallbacks(fadeInRunnable)
         mainHandler.removeCallbacks(resumeKioskRunnable)
         releaseNextPlayer()
@@ -1563,6 +1591,7 @@ class MainActivity : ComponentActivity() {
         if (transferServer.isRunning) {
             mainHandler.removeCallbacks(transferAutoOffRunnable)
             transferServer.stop()
+            holdTransferLocks(false)
             wifiUrlState.value = null
             scheduleSleep()
             scheduleWifiAutoOff()
@@ -1572,6 +1601,7 @@ class MainActivity : ComponentActivity() {
             settingsInfoState.value = "Impossible de démarrer le transfert (port ${WifiTransferServer.PORT} occupé ?)"
             return
         }
+        holdTransferLocks(true)
         mainHandler.removeCallbacks(transferAutoOffRunnable)
         mainHandler.postDelayed(transferAutoOffRunnable, TRANSFER_AUTO_OFF_CHECK_MS)
         val url = transferServer.url()
@@ -1597,21 +1627,26 @@ class MainActivity : ComponentActivity() {
     // --- Veille automatique ---
 
     /**
-     * Compte à rebours de la veille : [DEEP_SLEEP_DELAY_MS] sans lecture ni toucher. Relancé à chaque
+     * Compte à rebours de la veille, sans lecture ni toucher : l'écran noir arrive au délai choisi dans
+     * les réglages, puis la veille (écran vraiment éteint) [DEEP_SLEEP_DELAY_MS] plus tard. Écran déjà
+     * éteint (bouton marche/arrêt) : veille après [DEEP_SLEEP_DELAY_MS] seulement. Relancé à chaque
      * toucher et à chaque arrêt de la lecture, annulé quand la lecture démarre.
      */
     private fun scheduleSleep() {
         mainHandler.removeCallbacks(deepSleepRunnable)
         if (isDeepSleeping || isPlayingState.value) return
-        mainHandler.postDelayed(deepSleepRunnable, DEEP_SLEEP_DELAY_MS)
-        // Lecture terminée écran éteint : le processeur doit rester éveillé jusqu'à la veille.
         val screenOn = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        val delay = if (screenOn) screenOffDelayState.value * 1000L + DEEP_SLEEP_DELAY_MS else DEEP_SLEEP_DELAY_MS
+        mainHandler.postDelayed(deepSleepRunnable, delay)
+        // Lecture terminée écran éteint : le processeur doit rester éveillé jusqu'à la veille.
         if (!screenOn) sleepDelayWakeLock.acquire(DEEP_SLEEP_DELAY_MS + 10_000L)
     }
 
-    /** Écran éteint par le bouton : la lecture continue ; sans lecture, la veille arrive à l'heure prévue. */
+    /** Écran éteint par le bouton : la lecture continue ; sans lecture, la veille arrive 1 min après. */
     private fun onScreenTurnedOff() {
         if (isDeepSleeping || isPlayingState.value) return
+        mainHandler.removeCallbacks(deepSleepRunnable)
+        mainHandler.postDelayed(deepSleepRunnable, DEEP_SLEEP_DELAY_MS)
         // Écran éteint, le processeur s'endort : il doit rester éveillé jusqu'à la veille.
         sleepDelayWakeLock.acquire(DEEP_SLEEP_DELAY_MS + 10_000L)
     }
@@ -2032,6 +2067,8 @@ class MainActivity : ComponentActivity() {
         const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         const val OUTPUT_CHANGE_VOLUME_CHECK_MS = 400L
         const val TRANSFER_AUTO_OFF_CHECK_MS = 60_000L
+        /** Sécurité : le verrou du transfert se relâche seul au bout de 2 h. */
+        const val TRANSFER_LOCK_MAX_MS = 2 * 60 * 60 * 1000L
         const val KIOSK_PAUSE_MS = 5 * 60 * 1000L
         /** Fondu d'entrée de chaque piste : 6 × 25 ms. */
         /** Piste lancée à la main : 100 ms de montée ; piste interrompue : 80 ms de fondu. */
