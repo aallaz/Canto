@@ -17,18 +17,20 @@ en boîte à histoires pour enfant, en mode kiosque. Fonctionnalités : README.m
 - Dépôt GitHub `aallaz/Canto`, remote HTTPS ; le compte GitHub à utiliser est **aallaz**
   (pas full-blood, le compte de la clé SSH par défaut, qui n'a pas le droit de pousser).
 
-## État au 2026-11-28
-- Dernière version publiée : commit `f1a9391` (changer la pochette depuis la fiche web).
-- **Non commité** : extensions d'image en majuscules (cover.PNG) acceptées (`upload.html`, `MainActivity.kt`,
-  `WifiTransferServer.kt`), README mis à jour. Compile en local, non testé sur l'appareil.
+## État au 2026-12-22
+- Dernière version poussée : icône de charge visible, transfert web arrêté après 10 min sans requête,
+  limite de volume sur toutes les sorties (Bluetooth compris) avec casque jack prioritaire, en-tête des
+  réglages fixe, menu principal sans barre du haut (toucher le fond ramène au lecteur).
+- Batterie (mesure ADB du 2026-12-22) : Canto ne consomme presque rien ; la boîte n'a pas de SIM, la radio
+  mobile cherchait du réseau en permanence → mode avion activé pour la radio mobile seulement
+  (`settings put global airplane_mode_radios cell`). Batterie usée (1554 mAh pleine sur 3000).
 - Canto est propriétaire de l'appareil (vérifié par ADB le 2026-11-28, version 0.1.34 à ce moment-là).
-- À valider sur l'appareil : réglages sur une page (options parent cachées, cadenas), coupure du Wi-Fi
-  après 10 min, « Reprendre / Recommencer », pochette changée depuis la page web, fichiers .m4b.
+- À valider sur l'appareil : voir la dernière case du TODO.
 
 ## Prochaine étape
-- Proposer de commiter et pousser les changements en attente (majuscules + README).
-- Demander les retours du test sur la boîte (liste ci-dessus), puis reprendre les cases non cochées du TODO
+- Demander les retours du test sur la boîte et remesurer l'autonomie au repos, puis reprendre les cases non cochées du TODO
   (bug déconnexion Wi-Fi, retour fiable vers Canto depuis Android).
+- Avant un push, relire le TODO pour vérifier qu'aucune case ne doit être traitée avant.
 
 ## Compiler et vérifier
 - En local : SDK dans `~/Android/Sdk` (local.properties) ; `./gradlew -q :app:compileDebugKotlin`.
@@ -41,6 +43,9 @@ en boîte à histoires pour enfant, en mode kiosque. Fonctionnalités : README.m
 - Avant chaque push : `git config core.hooksPath .githooks` (hook `pre-push` → `scripts/check-secrets.sh`).
 
 ## Appareil (ADB)
+- USB : l'ordinateur ne voit pas la boîte (câble ?). ADB sans fil : Options développeurs > Débogage sans fil,
+  `adb pair IP:PORT CODE` (adresse de la boîte, pas celle du PC 192.168.1.25), puis `adb mdns services` donne
+  le port de `adb connect`. La veille de Canto coupe le Wi-Fi et donc le débogage sans fil : garder l'écran actif.
 - `~/Android/Sdk/platform-tools/adb devices` ; propriétaire :
   `adb shell dumpsys device_policy | grep -A3 "Device Owner"` (pas de `dpm list-owners` sur Android 11).
 - Plantage : `adb logcat -d -b crash`.

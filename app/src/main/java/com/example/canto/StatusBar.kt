@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -210,13 +211,18 @@ private fun BatteryIcon(level: Int, charging: Boolean) {
         drawRect(IconColor, Offset(bodyWidth, size.height * 0.3f), Size(tip, size.height * 0.4f))
         val inner = bodyWidth - 3 * stroke
         val fraction = level.coerceIn(0, 100) / 100f
+        val fillEnd = 1.5f * stroke + inner * fraction
         drawRect(
-            if (level in 0..15 && !charging) CantoColors.Warning else IconColor,
+            when {
+                charging -> CantoColors.Moss
+                level in 0..15 -> CantoColors.Warning
+                else -> IconColor
+            },
             Offset(1.5f * stroke, 1.5f * stroke),
             Size(inner * fraction, size.height - 3 * stroke)
         )
         if (charging) {
-            // Éclair découpé dans la jauge.
+            // Éclair toujours visible : couleur du fond sur la jauge, couleur de l'icône sur la partie vide.
             val bolt = Path().apply {
                 moveTo(bodyWidth * 0.55f, size.height * 0.12f)
                 lineTo(bodyWidth * 0.36f, size.height * 0.56f)
@@ -226,7 +232,8 @@ private fun BatteryIcon(level: Int, charging: Boolean) {
                 lineTo(bodyWidth * 0.52f, size.height * 0.42f)
                 close()
             }
-            drawPath(bolt, CantoColors.Background)
+            clipRect(right = fillEnd) { drawPath(bolt, CantoColors.Background) }
+            clipRect(left = fillEnd) { drawPath(bolt, IconColor) }
         }
     }
 }

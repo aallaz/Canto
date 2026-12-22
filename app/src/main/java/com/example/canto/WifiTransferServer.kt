@@ -1,5 +1,7 @@
 package com.example.canto
 
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicInteger
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.BufferedInputStream
@@ -45,6 +47,12 @@ class WifiTransferServer(
     @Volatile
     private var serverSocket: ServerSocket? = null
     private val thumbnailLock = Any()
+    private val activeClients = AtomicInteger(0)
+    @Volatile
+    private var lastActivityAt = 0L
+
+    /** Temps (ms) depuis la dernière requête terminée ; 0 tant qu'une requête est en cours (envoi long). */
+    fun idleMs(): Long = if (activeClients.get() > 0) 0L else SystemClock.elapsedRealtime() - lastActivityAt
 
     val isRunning: Boolean
         get() = serverSocket?.isClosed == false
@@ -53,6 +61,7 @@ class WifiTransferServer(
         if (isRunning) return true
         val socket = runCatching { ServerSocket(PORT) }.getOrNull() ?: return false
         serverSocket = socket
+        lastActivityAt = SystemClock.elapsedRealtime()
         Thread({
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
@@ -81,6 +90,16 @@ class WifiTransferServer(
     }
 
     private fun handle(client: Socket) {
+        activeClients.incrementAndGet()
+        try {
+            handleClient(client)
+        } finally {
+            lastActivityAt = SystemClock.elapsedRealtime()
+            activeClients.decrementAndGet()
+        }
+    }
+
+    private fun handleClient(client: Socket) {
         client.use { socket ->
             runCatching {
                 socket.soTimeout = 30_000

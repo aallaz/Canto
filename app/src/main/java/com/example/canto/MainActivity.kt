@@ -10,6 +10,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.location.LocationManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -279,6 +281,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Tout changement de volume, quelle que soit la sortie (une enceinte Bluetooth a son propre volume,
+     * qui ne passe pas toujours par les réglages du système) : la limite est réappliquée aussitôt.
+     */
+    private val volumeChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refreshVolume()
+    }
+
+    /** Sortie audio branchée ou retirée (casque jack, enceinte) : priorité au jack, limite réappliquée. */
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = onAudioOutputsChanged()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onAudioOutputsChanged()
+    }
+    private val refreshVolumeRunnable = Runnable { refreshVolume() }
+    /** Enceinte déconnectée parce qu'un casque a été branché : reconnectée au débranchement du casque. */
+    private var speakerPausedForJack: String? = null
+
     /** Suit le volume, y compris quand il est changé par les boutons physiques. */
     private val volumeObserver by lazy {
         object : ContentObserver(mainHandler) {
@@ -489,6 +508,13 @@ class MainActivity : ComponentActivity() {
         }
         ContextCompat.registerReceiver(this, screenReceiver, screenFilter, ContextCompat.RECEIVER_EXPORTED)
         contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
+        ContextCompat.registerReceiver(
+            this,
+            volumeChangedReceiver,
+            IntentFilter(VOLUME_CHANGED_ACTION),
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
         refreshVolume()
         runCatching { connectivityManager.registerDefaultNetworkCallback(networkCallback) }
         if (hasPermissions(bluetoothConnectPermissions())) speakers.start()
@@ -655,6 +681,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(idleRunnable)
         mainHandler.removeCallbacks(wifiAutoOffRunnable)
         mainHandler.removeCallbacks(bluetoothAutoOffRunnable)
+        mainHandler.removeCallbacks(transferAutoOffRunnable)
         mainHandler.removeCallbacks(endVolumePreview)
         mainHandler.removeCallbacks(updateCheckRunnable)
         mainHandler.removeCallbacks(savePlaybackRunnable)
@@ -668,6 +695,9 @@ class MainActivity : ComponentActivity() {
         runCatching { unregisterReceiver(batteryReceiver) }
         runCatching { unregisterReceiver(mediaReceiver) }
         runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { unregisterReceiver(volumeChangedReceiver) }
+        runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        mainHandler.removeCallbacks(refreshVolumeRunnable)
         mainHandler.removeCallbacks(deepSleepRunnable)
         if (sleepDelayWakeLock.isHeld) sleepDelayWakeLock.release()
         transferServer.stop()
@@ -1456,6 +1486,36 @@ class MainActivity : ComponentActivity() {
         setVolume(Math.round(fraction * volumeLimitState.value))
     }
 
+    private fun wiredHeadsetPlugged(): Boolean =
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+
+    /**
+     * Casque jack prioritaire : Android enverrait le son à l'enceinte Bluetooth, et le volume réglé
+     * serait celui de l'enceinte. L'enceinte est donc déconnectée tant que le casque est branché,
+     * puis reconnectée. Dans tous les cas, Android applique le volume mémorisé de la nouvelle sortie
+     * un instant après : la limite est revérifiée juste après.
+     */
+    private fun onAudioOutputsChanged() {
+        val jack = wiredHeadsetPlugged()
+        val connectedSpeaker = bluetoothState.value.speakers.firstOrNull { it.isConnected }
+        if (jack && connectedSpeaker != null) {
+            if (speakers.disconnect(connectedSpeaker.address)) speakerPausedForJack = connectedSpeaker.address
+        } else if (!jack) {
+            speakerPausedForJack?.let { address ->
+                speakerPausedForJack = null
+                speakers.connect(address)
+            }
+        }
+        refreshVolume()
+        mainHandler.removeCallbacks(refreshVolumeRunnable)
+        mainHandler.postDelayed(refreshVolumeRunnable, OUTPUT_CHANGE_VOLUME_CHECK_MS)
+        mainHandler.postDelayed(refreshVolumeRunnable, OUTPUT_CHANGE_VOLUME_CHECK_MS * 4)
+    }
+
     private fun applyPalette() {
         CantoColors.palette = if (darkModeState.value) Palettes.Sombre else Palettes.Couleurs
     }
@@ -1501,6 +1561,7 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleWifiTransfer() {
         if (transferServer.isRunning) {
+            mainHandler.removeCallbacks(transferAutoOffRunnable)
             transferServer.stop()
             wifiUrlState.value = null
             scheduleSleep()
@@ -1511,9 +1572,26 @@ class MainActivity : ComponentActivity() {
             settingsInfoState.value = "Impossible de démarrer le transfert (port ${WifiTransferServer.PORT} occupé ?)"
             return
         }
+        mainHandler.removeCallbacks(transferAutoOffRunnable)
+        mainHandler.postDelayed(transferAutoOffRunnable, TRANSFER_AUTO_OFF_CHECK_MS)
         val url = transferServer.url()
         wifiUrlState.value = url ?: "Pas de Wi-Fi"
         settingsInfoState.value = if (url == null) "Connecte d'abord le téléphone à un réseau Wi-Fi." else ""
+    }
+
+    /**
+     * Transfert oublié : arrêté après [TRANSFER_AUTO_OFF_MINUTES] min sans aucune requête, sinon la boîte
+     * ne se met jamais en veille (écran, Wi-Fi et processeur restent allumés).
+     */
+    private val transferAutoOffRunnable = object : Runnable {
+        override fun run() {
+            if (!transferServer.isRunning) return
+            if (transferServer.idleMs() >= TRANSFER_AUTO_OFF_MINUTES * 60_000L) {
+                toggleWifiTransfer()
+            } else {
+                mainHandler.postDelayed(this, TRANSFER_AUTO_OFF_CHECK_MS)
+            }
+        }
     }
 
     // --- Veille automatique ---
@@ -1637,7 +1715,11 @@ class MainActivity : ComponentActivity() {
         val justEnabled = state.isEnabled && !bluetoothState.value.isEnabled
         bluetoothState.value = state
         if (justEnabled) resetBluetoothAutoOff()
-        if (state.speakers.any { it.isConnected }) bluetoothLastConnectedAt = SystemClock.elapsedRealtime()
+        if (state.speakers.any { it.isConnected }) {
+            bluetoothLastConnectedAt = SystemClock.elapsedRealtime()
+            // Enceinte connectée alors qu'un casque est branché : le casque reste prioritaire.
+            if (wiredHeadsetPlugged()) onAudioOutputsChanged()
+        }
     }
 
     /** Repart de zéro (allumage du Bluetooth, réglage changé) et lance la vérification chaque minute. */
@@ -1945,6 +2027,11 @@ class MainActivity : ComponentActivity() {
         const val DEEP_SLEEP_DELAY_MS = 60_000L
         const val WIFI_START_SCAN_DELAY_MS = 3000L
         const val BLUETOOTH_AUTO_OFF_CHECK_MS = 60_000L
+        const val TRANSFER_AUTO_OFF_MINUTES = 10
+        /** Diffusion (non publique, mais envoyée par toutes les versions d'Android) à chaque changement de volume. */
+        const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+        const val OUTPUT_CHANGE_VOLUME_CHECK_MS = 400L
+        const val TRANSFER_AUTO_OFF_CHECK_MS = 60_000L
         const val KIOSK_PAUSE_MS = 5 * 60 * 1000L
         /** Fondu d'entrée de chaque piste : 6 × 25 ms. */
         /** Piste lancée à la main : 100 ms de montée ; piste interrompue : 80 ms de fondu. */

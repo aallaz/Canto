@@ -367,17 +367,28 @@ private fun Modifier.horizontalSwipe(onSwipeLeft: () -> Unit, onSwipeRight: () -
         )
     }
 
-/** Menu principal : barre du haut et une tuile par rubrique. */
+/**
+ * Menu principal : une tuile par rubrique, sans barre du haut. Toucher le fond (hors des tuiles)
+ * ramène au lecteur si une histoire ou un album est en cours.
+ */
 @Composable
 private fun MainMenu(status: StatusBarState, statusActions: StatusBarActions, actions: NavigationActions) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        StatusBar(status, statusActions, Modifier.padding(start = 18.dp, end = 16.dp))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { if (status.nowPlaying != null) statusActions.onOpenPlayer() }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
         // Deux tuiles centrées, de la taille des tuiles des rubriques (3 par ligne).
         // Les réglages s'ouvrent par un glissement de gauche à droite.
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, top = 8.dp, end = 25.dp, bottom = 32.dp)
+                .padding(start = 18.dp, top = 16.dp, end = 25.dp, bottom = 16.dp)
         ) {
             val tileWidth = (maxWidth - 44.dp) / 3
             Row(
@@ -1033,12 +1044,8 @@ private fun SettingsContent(
     onUnlock: () -> Unit,
     onChangePin: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    // En-tête fixe (batterie, cadenas, fermer) ; seule la liste en dessous défile.
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1060,42 +1067,49 @@ private fun SettingsContent(
             }
             CloseButton(actions::onClose)
         }
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
 
-        if (state.info.isNotEmpty()) {
-            Text(state.info, color = CantoColors.Warning, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        }
+            if (state.info.isNotEmpty()) {
+                Text(state.info, color = CantoColors.Warning, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
 
-        SectionTitle("LECTURE ET MINUTERIE")
-        PlaybackSettings(state, actions)
+            SectionTitle("LECTURE ET MINUTERIE")
+            PlaybackSettings(state, actions)
 
-        if (unlocked) {
-            SectionTitle("SON ET ÉCRAN")
-            SoundScreenSettings(state, actions)
-        }
+            if (unlocked) {
+                SectionTitle("SON ET ÉCRAN")
+                SoundScreenSettings(state, actions)
+            }
 
-        SectionTitle("WI-FI ET TRANSFERT")
-        WifiToggle(state, actions)
-        if (unlocked) WifiSettings(state, actions)
+            SectionTitle("WI-FI ET TRANSFERT")
+            WifiToggle(state, actions)
+            if (unlocked) WifiSettings(state, actions)
 
-        SectionTitle("ENCEINTE")
-        BluetoothSection(state.bluetooth, state.bluetoothAutoOff, actions)
-        if (unlocked && state.bluetooth.isAvailable && state.bluetooth.isEnabled) BluetoothPairing(actions)
+            SectionTitle("ENCEINTE")
+            BluetoothSection(state.bluetooth, state.bluetoothAutoOff, actions)
+            if (unlocked && state.bluetooth.isAvailable && state.bluetooth.isEnabled) BluetoothPairing(actions)
 
-        SectionTitle("MISE À JOUR")
-        UpdateSettings(state.update, actions)
+            SectionTitle("MISE À JOUR")
+            UpdateSettings(state.update, actions)
 
-        if (unlocked) {
-            SectionTitle("DOSSIERS")
-            FolderSettings(state, actions)
+            if (unlocked) {
+                SectionTitle("DOSSIERS")
+                FolderSettings(state, actions)
 
-            SectionTitle("CODE ET KIOSQUE")
-            CodeKioskSettings(state, actions, onChangePin)
-        }
+                SectionTitle("CODE ET KIOSQUE")
+                CodeKioskSettings(state, actions, onChangePin)
+            }
 
-        SectionTitle("TÉLÉPHONE")
-        RightButton("ÉTEINDRE", CantoColors.Ember, actions::onPowerOff)
-        if (unlocked) {
-            BrutalButton("QUITTER VERS ANDROID", CantoColors.Secondary, actions::onExitApp, Modifier.fillMaxWidth(), CantoColors.Text, compact = true)
+            SectionTitle("TÉLÉPHONE")
+            RightButton("ÉTEINDRE", CantoColors.Ember, actions::onPowerOff)
+            if (unlocked) {
+                BrutalButton("QUITTER VERS ANDROID", CantoColors.Secondary, actions::onExitApp, Modifier.fillMaxWidth(), CantoColors.Text, compact = true)
+            }
         }
     }
 }

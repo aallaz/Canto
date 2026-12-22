@@ -225,4 +225,14 @@
 - [x] page web : clic sur l'image de la fiche (à droite) pour ajouter ou changer la pochette (fichier ou lien) ; l'ancienne pochette est remplacée, la boîte et le navigateur affichent la nouvelle ; à valider
 - [x] extensions d'image en majuscules (cover.PNG) : sélecteurs de la page web, nom enregistré en minuscules, affiche du .nfo ; à valider
 - [x] Bluetooth coupé automatiquement après 10 min sans appareil connecté ou 10 min sans lecture (case cochée par défaut) ; à valider
-- [ ] tester sur la boîte : réglages (options parent cachées), coupure Wi-Fi 10 min, coupure Bluetooth 10 min, Reprendre / Recommencer, pochette depuis la page web, .m4b
+- [x] icône batterie en charge : jauge verte et éclair visible à tous les niveaux (avant : invisible batterie basse) ; à valider
+- [x] transfert Wi-Fi arrêté seul après 10 min sans requête (oublié, il empêchait toute veille) ; à valider
+- [x] batterie qui se vide plus vite (mesuré par ADB le 2026-12-22) : Canto ne consomme presque rien ; cause = radio mobile
+      sans SIM qui cherche du réseau (~1 %/h au repos) et batterie usée (1554 mAh pleine sur 3000) ;
+      mode avion activé pour la radio mobile seulement (`airplane_mode_radios=cell`, Wi-Fi et Bluetooth intacts)
+- [ ] remesurer l'autonomie au repos après le mode avion (`adb shell dumpsys batterystats --reset`, puis une journée)
+- [ ] la boîte ne charge pas sur le port USB de l'ordinateur (« en décharge ») et n'y est pas vue en USB : tester câble et chargeur secteur
+- [x] limite de volume aussi sur l'enceinte Bluetooth (revérifiée à chaque changement de volume et de sortie) ; casque jack prioritaire sur l'enceinte ; à valider
+- [x] réglages : en-tête (batterie, cadenas, fermer) fixe, seule la liste défile ; à valider
+- [x] menu principal sans barre du haut ; toucher le fond ramène à la lecture en cours ; à valider
+- [ ] tester sur la boîte : réglages (options parent cachées), coupure Wi-Fi 10 min, coupure Bluetooth 10 min, Reprendre / Recommencer, pochette depuis la page web, .m4b, icône de charge, arrêt du transfert, volume Bluetooth et jack, menu sans barre
